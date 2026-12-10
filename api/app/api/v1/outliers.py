@@ -78,30 +78,49 @@ async def _reanalyze_background(analysis_id: uuid.UUID, workspace_id: uuid.UUID)
 
         try:
             fresh = await analyze_creator_outliers(record.creator_profile_url, 20)
-            existing_ids = {v.get("video_id") or v.get("url") for v in (record.videos or [])}
-            new_videos = [
-                v for v in fresh["videos"] if (v.get("video_id") or v.get("url")) not in existing_ids
-            ]
+            fresh_by_key = {(v.get("video_id") or v.get("url")): v for v in fresh["videos"]}
 
-            if new_videos:
-                merged = list(record.videos or []) + new_videos
-                views = [int(v.get("views") or 0) for v in merged]
-                median_views = int(statistics.median(views)) if views else 0
-                threshold_views = max(1, median_views * 3)
-                shortlisted = sum(1 for v in merged if int(v.get("views") or 0) >= threshold_views)
-                record.videos = sorted(merged, key=lambda v: v.get("views", 0), reverse=True)
-                record.sample_size = len(merged)
-                record.median_views = median_views
-                record.threshold_views = threshold_views
-                record.shortlisted_count = shortlisted
-                record.dropped_count = len(merged) - shortlisted
-                await db.commit()
+            # Update metrics of already existing videos and append non-overlapping new ones
+            merged_map: dict[str, dict] = {}
+            for existing in (record.videos or []):
+                k = existing.get("video_id") or existing.get("url")
+                if k:
+                    merged_map[k] = fresh_by_key.get(k, existing)
+            new_count = 0
+            for k, fv in fresh_by_key.items():
+                if k and k not in merged_map:
+                    merged_map[k] = fv
+                    new_count += 1
+
+            merged = list(merged_map.values())
+            views = [int(v.get("views") or 0) for v in merged]
+            median_views = int(statistics.median(views)) if views else 0
+            threshold_views = max(1, median_views * 3)
+            for v in merged:
+                vw = int(v.get("views") or 0)
+                mult = round(vw / median_views, 2) if median_views > 0 else 0.0
+                v["multiplier"] = mult
+                if vw >= threshold_views:
+                    v["status"] = "shortlisted"
+                    v["drop_reason"] = None
+                else:
+                    v["status"] = "dropped"
+                    v["drop_reason"] = f"{mult}x median views (below 3.0x outlier threshold of {threshold_views:,})"
+
+            shortlisted = sum(1 for v in merged if v.get("status") == "shortlisted")
+            record.videos = sorted(merged, key=lambda v: v.get("views", 0), reverse=True)
+            record.sample_size = len(merged)
+            record.median_views = median_views
+            record.threshold_views = threshold_views
+            record.shortlisted_count = shortlisted
+            record.dropped_count = len(merged) - shortlisted
+            await db.commit()
 
             await publish_notification(
                 workspace_id=workspace_id,
                 level="success",
                 title=f"Outlier Re-Poll ({record.creator_handle})",
-                message=f"Appended {len(new_videos)} new non-overlapping Shorts.",
+                message=f"Updated {len(merged) - new_count} existing & appended {new_count} new Shorts.",
             )
         except Exception as exc:
             await publish_notification(
@@ -118,7 +137,7 @@ async def reanalyze_creator_outliers(
     auth: AuthContext = Depends(get_auth_context),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, str]:
-    """Re-poll creator Shorts in background and append non-overlapping videos."""
+    """Re-poll creator Shorts in background, updating existing metrics and appending new Shorts."""
     stmt = select(OutlierAnalysis).where(
         OutlierAnalysis.id == analysis_id,
         OutlierAnalysis.workspace_id == auth.workspace_id,
@@ -128,3 +147,21 @@ async def reanalyze_creator_outliers(
 
     asyncio.create_task(_reanalyze_background(analysis_id, auth.workspace_id))
     return {"status": "queued", "analysis_id": str(analysis_id)}
+
+
+@router.delete("/{analysis_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_outlier_analysis(
+    analysis_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a Creator Outlier analysis record."""
+    stmt = select(OutlierAnalysis).where(
+        OutlierAnalysis.id == analysis_id,
+        OutlierAnalysis.workspace_id == auth.workspace_id,
+    )
+    record = (await db.execute(stmt)).scalar_one_or_none()
+    if record is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="OutlierAnalysis not found")
+    await db.delete(record)
+    await db.commit()

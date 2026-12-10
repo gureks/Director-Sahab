@@ -257,6 +257,12 @@ async def approve_hook_and_advance(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ProductionJob not found")
 
     job, handle, title = row
+    if (job.artifacts or {}).get("audio_status") in ("generating", "synthesizing", "error"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot approve hook before VoiceStudio audio generation succeeds.",
+        )
+
     job.selected_hook_index = payload.hook_index
     job.stage = "STORYBOARD_VISUALS"
 
@@ -335,3 +341,21 @@ async def trigger_auto_advance(
 
     asyncio.create_task(run_auto_pipeline_to_voice_audition([job_id], auth.workspace_id))
     return {"status": "queued", "job_id": str(job_id)}
+
+
+@router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_job(
+    job_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a ProductionJob and its revisions/feedback."""
+    stmt = select(ProductionJob).where(
+        ProductionJob.id == job_id,
+        ProductionJob.workspace_id == auth.workspace_id,
+    )
+    job = (await db.execute(stmt)).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ProductionJob not found")
+    await db.delete(job)
+    await db.commit()

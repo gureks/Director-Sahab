@@ -97,3 +97,11 @@ async def test_seed_ingest_fanout_and_outlier_analysis(
     assert approve_resp.status_code == 200
     assert approve_resp.json()["selected_hook_index"] == 2
     assert approve_resp.json()["stage"] == "STORYBOARD_VISUALS"
+
+    # Test DELETE /api/v1/outliers/{analysis_id}
+    del_out = await client.delete(f"/api/v1/outliers/{out['id']}", headers=auth_headers)
+    assert del_out.status_code == 204
+
+    # Test DELETE /api/v1/seeds/jobs/{job_id}
+    del_job = await client.delete(f"/api/v1/seeds/jobs/{job_id}", headers=auth_headers)
+    assert del_job.status_code == 204

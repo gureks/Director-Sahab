@@ -563,3 +563,21 @@ async def stream_notifications(
             "Connection": "keep-alive",
         },
     )
+
+
+@router.delete("/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_pipeline_job(
+    job_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a ProductionJob from the pipeline."""
+    stmt = select(ProductionJob).where(
+        ProductionJob.id == job_id,
+        ProductionJob.workspace_id == auth.workspace_id,
+    )
+    job = (await db.execute(stmt)).scalar_one_or_none()
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ProductionJob not found")
+    await db.delete(job)
+    await db.commit()

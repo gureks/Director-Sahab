@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     MAX_PARALLEL_WORKERS: int = 3
     WORKER_RETRY_ATTEMPTS: int = 3
-    WORKER_TIMEOUT_SECS: int = 90
+    WORKER_TIMEOUT_SECS: int = 300
 
     @property
     def cors_origin_list(self) -> list[str]:
