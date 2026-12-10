@@ -14,8 +14,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.db import get_db
-from app.core.security import AuthContext, get_auth_context
+from app.core.db import async_session_factory, get_db
+from app.core.security import AuthContext, decode_token_claims, get_auth_context
 from app.models.tables import (
     Creator,
     ProductionJob,
@@ -487,14 +487,19 @@ async def download_asset(
 async def stream_pipeline_events(
     request: Request,
     once: bool = Query(default=False),
-    auth: AuthContext = Depends(get_auth_context),
-    db: AsyncSession = Depends(get_db),
+    claims: tuple[uuid.UUID, uuid.UUID, str] = Depends(decode_token_claims),
 ) -> StreamingResponse:
-    """Server-Sent Events (SSE) stream emitting live workspace job status snapshots."""
+    """Server-Sent Events (SSE) stream emitting live workspace job status snapshots without pinning DB connections."""
+    _, workspace_id, _ = claims
 
     async def event_generator():
+        from app.main import app as fastapi_app
+
+        db_provider = fastapi_app.dependency_overrides.get(get_db, get_db)
         while True:
-            jobs = await _fetch_workspace_jobs(db, auth.workspace_id)
+            async for session in db_provider():
+                jobs = await _fetch_workspace_jobs(session, workspace_id)
+                break
             payload = {
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "jobs": [
@@ -514,7 +519,7 @@ async def stream_pipeline_events(
             yield f"event: snapshot\ndata: {json.dumps(payload)}\n\n"
             if once or await request.is_disconnected():
                 break
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(5.0)
 
     return StreamingResponse(
         event_generator(),
@@ -529,17 +534,26 @@ async def stream_pipeline_events(
 @router.get("/notifications/stream")
 async def stream_notifications(
     request: Request,
-    auth: AuthContext = Depends(get_auth_context),
+    claims: tuple[uuid.UUID, uuid.UUID, str] = Depends(decode_token_claims),
 ) -> StreamingResponse:
-    """Stream realtime background job notifications for the active workspace."""
+    """Stream realtime background job notifications without holding a DB pool connection."""
+    _, workspace_id, _ = claims
 
     async def notif_generator():
         yield f"event: connected\ndata: {json.dumps({'status': 'connected'})}\n\n"
-        async for evt in subscribe_notifications():
-            if await request.is_disconnected():
-                break
-            if evt.get("workspace_id") == str(auth.workspace_id):
-                yield f"event: notification\ndata: {json.dumps(evt)}\n\n"
+        gen = subscribe_notifications()
+        try:
+            while True:
+                if await request.is_disconnected():
+                    break
+                try:
+                    evt = await asyncio.wait_for(anext(gen), timeout=15.0)
+                    if evt.get("workspace_id") == str(workspace_id):
+                        yield f"event: notification\ndata: {json.dumps(evt)}\n\n"
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+        finally:
+            await gen.aclose()
 
     return StreamingResponse(
         notif_generator(),

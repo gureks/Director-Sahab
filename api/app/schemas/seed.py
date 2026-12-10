@@ -43,6 +43,10 @@ class HookApproveRequest(BaseModel):
     hook_index: int = Field(..., ge=1, le=3)
 
 
+class HookApproveResponse(ProductionJobOut):
+    next_job_id: uuid.UUID | None = None
+
+
 class TopicSeedOut(BaseModel):
     id: uuid.UUID
     source_type: str

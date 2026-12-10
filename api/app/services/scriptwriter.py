@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.tables import Creator, ProductionJob, ScriptRevision, TopicSeed
+from app.models.tables import Creator, FeedbackEvent, ProductionJob, ScriptRevision, TopicSeed
 from app.services.llm_client import invoke_stateless_llm
 
 SCRIPT_SCHEMA = {
@@ -14,12 +14,22 @@ SCRIPT_SCHEMA = {
     "properties": {
         "hooks": {
             "type": "array",
-            "items": {"type": "string"},
+            "items": {
+                "type": "object",
+                "properties": {
+                    "display_text": {"type": "string"},
+                    "hook_framework": {"type": "string"},
+                    "attention_score": {"type": "integer"},
+                },
+                "required": ["display_text", "hook_framework", "attention_score"],
+            },
         },
         "body": {"type": "string"},
     },
     "required": ["hooks", "body"],
 }
+
+DEFAULT_FRAMEWORKS = ["Contrarian Benchmark", "Curiosity Gap", "48h Urgency Delta"]
 
 
 def apply_phonetic_dictionary(text: str, phonetic_dict: dict[str, str]) -> str:
@@ -39,7 +49,7 @@ async def generate_script_revision(
     workspace_id: uuid.UUID,
     job_id: uuid.UUID,
 ) -> ScriptRevision:
-    """Generate 3 hook variants + body script, apply phonetic normalization, and save ScriptRevision."""
+    """Generate 3 hook variants with framework + attention score, apply phonetics, and save ScriptRevision."""
     stmt = (
         select(ProductionJob, Creator, TopicSeed)
         .join(Creator, Creator.id == ProductionJob.creator_id)
@@ -52,11 +62,60 @@ async def generate_script_revision(
 
     job, creator, seed = row
 
+    prev_rev = (
+        await db.execute(
+            select(ScriptRevision)
+            .where(ScriptRevision.job_id == job.id)
+            .order_by(ScriptRevision.revision_number.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+    recent_fb = list(
+        (
+            await db.execute(
+                select(FeedbackEvent)
+                .where(FeedbackEvent.job_id == job.id)
+                .order_by(FeedbackEvent.created_at.desc())
+                .limit(3)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    selected_hook_context = ""
+    if prev_rev and job.selected_hook_index and 1 <= job.selected_hook_index <= len(prev_rev.hooks):
+        chosen = prev_rev.hooks[job.selected_hook_index - 1]
+        selected_hook_context = (
+            f"Previously selected winning hook #{job.selected_hook_index} "
+            f"(Framework: {chosen.get('hook_framework', 'N/A')}, Score: {chosen.get('attention_score', 'N/A')}): "
+            f"{chosen.get('display_text', '')}\nPreserve and sharpen this winning hook framework."
+        )
+
+    feedback_context = (
+        "Recent director feedback: " + "; ".join(f.raw_feedback for f in recent_fb)
+        if recent_fb
+        else ""
+    )
+
     if not settings.GEMINI_API_KEY:
         raw_hooks = [
-            f"{seed.title} just changed everything in the last 48 hours.",
-            f"Stop scrolling — {seed.title} benchmark numbers are out.",
-            f"Here is why {seed.title} matters for your stack today.",
+            {
+                "display_text": f"{seed.title} just changed everything in the last 48 hours.",
+                "hook_framework": DEFAULT_FRAMEWORKS[0],
+                "attention_score": 88,
+            },
+            {
+                "display_text": f"Stop scrolling — {seed.title} benchmark numbers are out.",
+                "hook_framework": DEFAULT_FRAMEWORKS[1],
+                "attention_score": 84,
+            },
+            {
+                "display_text": f"Here is why {seed.title} matters for your stack today.",
+                "hook_framework": DEFAULT_FRAMEWORKS[2],
+                "attention_score": 81,
+            },
         ]
         raw_body = (
             f"{seed.delta_proof.get('delta_48h_metric', '')}. "
@@ -68,8 +127,10 @@ async def generate_script_revision(
             f"Brand voice: {creator.brand_voice_prompt}\n"
             f"Topic: {seed.title}\n"
             f"Facts: {seed.extracted_facts.get('facts', [])}\n"
-            f"48h Delta-Proof: {seed.delta_proof.get('delta_48h_metric', '')}\n\n"
-            "Write 3 distinct punchy 3-second opening hooks and a concise 35-second spoken body script."
+            f"48h Delta-Proof: {seed.delta_proof.get('delta_48h_metric', '')}\n"
+            f"{selected_hook_context}\n{feedback_context}\n\n"
+            "Write 3 distinct punchy 3-second opening hooks (each with display_text, hook_framework, and attention_score 0-100) "
+            "and a concise 35-second spoken body script."
         )
         res = await invoke_stateless_llm(
             db=db,
@@ -82,18 +143,32 @@ async def generate_script_revision(
         out: dict[str, Any] = res["output"]
         raw_hooks = (out.get("hooks") or [])[:3]
         while len(raw_hooks) < 3:
-            raw_hooks.append(f"Hook {len(raw_hooks) + 1}: {seed.title}")
+            idx = len(raw_hooks)
+            raw_hooks.append(
+                {
+                    "display_text": f"Hook {idx + 1}: {seed.title}",
+                    "hook_framework": DEFAULT_FRAMEWORKS[idx % 3],
+                    "attention_score": 80,
+                }
+            )
         raw_body = str(out.get("body") or seed.title)
 
     phonetic_dict = creator.phonetic_dictionary or {}
-    hooks_payload = [
-        {
-            "display_text": h,
-            "phonetic_text": apply_phonetic_dictionary(h, phonetic_dict),
-            "audio_key": None,
-        }
-        for h in raw_hooks[:3]
-    ]
+    hooks_payload = []
+    for idx, h in enumerate(raw_hooks[:3]):
+        text = h.get("display_text") if isinstance(h, dict) else str(h)
+        framework = h.get("hook_framework") if isinstance(h, dict) else DEFAULT_FRAMEWORKS[idx % 3]
+        score = int(h.get("attention_score", 85)) if isinstance(h, dict) else 85
+        hooks_payload.append(
+            {
+                "display_text": text,
+                "phonetic_text": apply_phonetic_dictionary(text, phonetic_dict),
+                "hook_framework": framework,
+                "attention_score": score,
+                "audio_key": None,
+            }
+        )
+
     body_phonetic = apply_phonetic_dictionary(raw_body, phonetic_dict)
 
     max_rev_stmt = select(func.coalesce(func.max(ScriptRevision.revision_number), 0)).where(

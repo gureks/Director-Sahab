@@ -11,6 +11,7 @@ from app.core.security import AuthContext, get_auth_context
 from app.models.tables import Creator, FeedbackEvent, ProductionJob, ScriptRevision, TopicSeed
 from app.schemas.seed import (
     HookApproveRequest,
+    HookApproveResponse,
     JobDetailOut,
     JobUpdateRequest,
     ProductionJobOut,
@@ -237,14 +238,14 @@ async def update_job_details(
     )
 
 
-@router.post("/jobs/{job_id}/approve-hook", response_model=ProductionJobOut)
+@router.post("/jobs/{job_id}/approve-hook", response_model=HookApproveResponse)
 async def approve_hook_and_advance(
     job_id: uuid.UUID,
     payload: HookApproveRequest,
     auth: AuthContext = Depends(get_auth_context),
     db: AsyncSession = Depends(get_db),
-) -> ProductionJobOut:
-    """Approve winning hook (1, 2, or 3) at Voice Audition and advance to Storyboard & Visuals."""
+) -> HookApproveResponse:
+    """Approve winning hook (1, 2, or 3), stamp across revisions, advance, and return next_job_id."""
     stmt = (
         select(ProductionJob, Creator.handle, TopicSeed.title)
         .join(Creator, Creator.id == ProductionJob.creator_id)
@@ -258,6 +259,17 @@ async def approve_hook_and_advance(
     job, handle, title = row
     job.selected_hook_index = payload.hook_index
     job.stage = "STORYBOARD_VISUALS"
+
+    # Stamp approved hook index across all script revisions for this job
+    revs = list(
+        (await db.execute(select(ScriptRevision).where(ScriptRevision.job_id == job.id))).scalars().all()
+    )
+    for r in revs:
+        updated = []
+        for idx, h in enumerate(r.hooks or [], start=1):
+            updated.append({**h, "approved": idx == payload.hook_index})
+        r.hooks = updated
+
     await record_preference_memory(
         db=db,
         job_id=job.id,
@@ -269,16 +281,28 @@ async def approve_hook_and_advance(
     await db.commit()
     await db.refresh(job)
 
+    next_job_stmt = (
+        select(ProductionJob.id)
+        .where(
+            ProductionJob.workspace_id == auth.workspace_id,
+            ProductionJob.id != job.id,
+            ProductionJob.stage.in_(["VOICE_AUDITION", "SCRIPT_REVIEW", "IDEA_INBOX"]),
+        )
+        .order_by(ProductionJob.created_at.asc())
+        .limit(1)
+    )
+    next_job_id = (await db.execute(next_job_stmt)).scalar_one_or_none()
+
     await publish_notification(
         workspace_id=auth.workspace_id,
         level="success",
         title="Hook Approved",
-        message=f"{handle}: Hook {payload.hook_index} approved. Moved to Storyboard & Visuals.",
+        message=f"{handle}: Hook {payload.hook_index} approved across revisions. Moved to Storyboard & Visuals.",
         job_id=job.id,
         stage=job.stage,
     )
 
-    return ProductionJobOut(
+    return HookApproveResponse(
         id=job.id,
         workspace_id=job.workspace_id,
         topic_seed_id=job.topic_seed_id,
@@ -291,4 +315,23 @@ async def approve_hook_and_advance(
         speech_rate_override=float(job.speech_rate_override) if job.speech_rate_override else None,
         artifacts=job.artifacts or {},
         created_at=job.created_at,
+        next_job_id=next_job_id,
     )
+
+
+@router.post("/jobs/{job_id}/auto-advance", status_code=status.HTTP_202_ACCEPTED)
+async def trigger_auto_advance(
+    job_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Trigger background auto-pipeline to Voice Audition for an existing job."""
+    stmt = select(ProductionJob).where(
+        ProductionJob.id == job_id,
+        ProductionJob.workspace_id == auth.workspace_id,
+    )
+    if (await db.execute(stmt)).scalar_one_or_none() is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ProductionJob not found")
+
+    asyncio.create_task(run_auto_pipeline_to_voice_audition([job_id], auth.workspace_id))
+    return {"status": "queued", "job_id": str(job_id)}

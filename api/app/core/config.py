@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     OMNIVOICE_API_KEY: str = ""
     YTDLP_COOKIES_FILE: str = ""
 
+    MAX_PARALLEL_WORKERS: int = 3
+    WORKER_RETRY_ATTEMPTS: int = 3
+    WORKER_TIMEOUT_SECS: int = 90
+
     @property
     def cors_origin_list(self) -> list[str]:
         origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

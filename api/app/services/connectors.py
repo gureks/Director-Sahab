@@ -61,7 +61,15 @@ def score_and_triage_item(
     if age_hours is not None and age_hours > 48:
         return score, "dropped", f"Stale ({round(age_hours, 1)}h > 48h Delta-Proof window)", metrics
     if score < 55:
-        return score, "dropped", f"Score {score} below 55 shortlist threshold", metrics
+        reasons: list[str] = []
+        if not keyword_hits:
+            reasons.append("0 AI/tech keyword matches")
+        if engagement < 50:
+            reasons.append(f"low engagement ({engagement})")
+        if age_hours is not None and age_hours > 24:
+            reasons.append(f"aging ({round(age_hours, 1)}h old)")
+        reason_detail = ", ".join(reasons) if reasons else "low overall relevance"
+        return score, "dropped", f"Score {score}/100 below 55 threshold ({reason_detail})", metrics
 
     return score, "shortlisted", None, metrics
 
