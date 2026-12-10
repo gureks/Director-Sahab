@@ -26,6 +26,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useNotifications } from "@/components/NotificationsProvider";
 import { AssetActions } from "@/components/pipeline/AssetActions";
+import { TimelineEditor } from "@/components/timeline/TimelineEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -528,9 +529,18 @@ export function JobDetailClient({
         </CardHeader>
         {openSections.timeline && (
           <CardContent id="timeline-editor-mount">
-            <p className="text-xs text-muted-foreground">
-              Timeline segments load here once audio alignment &amp; visual waterfall complete.
-            </p>
+            <TimelineEditor
+              jobId={detail.job.id}
+              accessToken={accessToken}
+              onNotify={(msg) =>
+                notifs?.pushNotification({
+                  level: "info",
+                  title: "Timeline",
+                  message: msg,
+                  job_id: detail.job.id,
+                })
+              }
+            />
           </CardContent>
         )}
       </Card>
