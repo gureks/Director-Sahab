@@ -21,7 +21,9 @@ services:
       USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
       HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-2.5-flash}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-*}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
@@ -56,10 +58,11 @@ services:
     environment:
       AUTH_SECRET: ${NEXTAUTH_SECRET}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
-      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXTAUTH_URL: ${NEXTAUTH_URL}
       AUTH_TRUST_HOST: "true"
+      DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:8000}
-      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
     ports:
       - "${WEB_PORT:-3000}:3000"
     depends_on:

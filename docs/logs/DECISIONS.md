@@ -22,3 +22,23 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
 - **Context:** Creators need `heygen_look_pool` configured before Phase 4 avatar rendering, while VoiceStudio setup happens earlier.
 - **Decision:** Enforce `1..N` looks (`len(heygen_look_pool) >= 1`) on creator save (`POST`/`PATCH /api/v1/creators`) and display a "4 looks recommended" badge in `/creators` when fewer than 4 looks are configured.
 - **Consequences:** Prevents empty look pools while allowing incremental creator onboarding.
+
+## DEC-004: Creator Outlier Sample Window
+- **Date:** 2026-12-10
+- **Phase:** Phase 2
+- **Decision:** Inspect the last `20` uploads per creator profile via `yt-dlp` to compute median views and identify `>= 3x` outliers.
+
+## DEC-005: Pre-Seeded Trend Connectors
+- **Date:** 2026-12-10
+- **Phase:** Phase 2
+- **Decision:** Idempotently pre-seed 3 starter connectors (Hacker News Top Stories, GitHub Trending, HuggingFace/AI Blog RSS).
+
+## DEC-006: Mandatory 48-Hour Delta-Proof Fact-Checking Layer
+- **Date:** 2026-12-10
+- **Phase:** Phase 2
+- **Decision:** Every ingested `TopicSeed` passes through a `gemini-2.5-flash` Delta-Proof fact-checking layer (with Google Search grounding when available, falling back to source-context verification).
+
+## DEC-007: Env-Only Prod Host/CORS/Domain Config & Trend/Outlier Analytics Tables
+- **Date:** 2026-12-10
+- **Phase:** Phase 2
+- **Decision:** Strictly read `CORS_ORIGINS`, `ALLOWED_HOSTS`, `WEB_PORT`, `API_PORT`, and `DOMAIN_NAME` from environment variables (no hardcoded prod hosts/ports). Add `trend_items` and `outlier_analyses` tables (`0002_trend_and_outlier_tables.py`) to persist scraped/analyzed metrics, scores, shortlist status, and drop reasons.

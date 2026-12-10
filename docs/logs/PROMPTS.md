@@ -31,3 +31,38 @@
   - Replaced `ANTHROPIC_API_KEY` with optional `OPENROUTER_API_KEY` in `config.py`, `docker-compose.yml`, `.env.example`.
   - Fixed `docker-compose.dev.yml` for M4 OrbStack (`pgsty/minio`, `pgsty/mc`, `platform: linux/amd64` for `voicestudio`, non-conflicting Postgres port `5433`, configurable `WEB_PORT`), and started the live stack (`web` on `:3001`, `api` on `:8000`, `minio` on `:9000/:9001`).
 - **Decisions Triggered:** Live FX rate with `92.69` fallback + USD dual display + HeyGen cost tracking in `token_usage_logs`.
+
+## P-003
+- **Date/Time (IST):** 2026-12-10 17:31 IST
+- **Phase / Type:** Phase 1 Bugfix & UX Upgrade + Phase 2 Initiation
+- **Prompt:**
+> 1. Debug - saving a persona gives CORS and 400 error.
+> 2. The voicestudio app is running locally already, if needed use that instead of dockerized one. If docker is required then run and test it again.
+> 3. Use system ui theme as default theme either light/dark.
+> 4. Use sidebar navigation drawer instead of top header nav with proper categorized pages, even show internal subpages submenu on hover.
+>
+> For phase 2 - follow the instructions in AGENTS.md and frameworks established by GSD. Setup and Use Context7 MCP to get latest documentation wherever needed. Strictly follow the instructions and do modular commits instead of whole phase.
+
+- **Outputs:**
+  - Fixed CORS `400 Bad Request` on `OPTIONS` preflight for `:3001` (`api/app/core/config.py`, `api/app/main.py`, regression test in `test_creators.py`).
+  - Configured `VOICESTUDIO_BASE_URL` to `http://host.docker.internal:3900` by default (using the native macOS VoiceStudio app) and gated Dockerized VoiceStudio behind `--profile docker-voicestudio`.
+  - Replaced hardcoded dark mode with system `prefers-color-scheme` light/dark theme (`globals.css`, `layout.tsx`).
+  - Replaced top header nav with responsive categorized `SidebarNav` + `AppShell` featuring hover subpage submenus.
+  - Completed Phase 2 Stage 1 Research (Context7 + `FRAMEWORKS.md`) and Stage 2 modular plan (`02-PLAN.md`), and surfaced Phase 2 Stage 3 questions.
+- **Decisions Triggered:** Pending Phase 2 Stage 3 answers.
+
+## P-004
+- **Date/Time (IST):** 2026-12-10 17:43 IST
+- **Phase / Type:** Phase 2 Execution (Modular Commits 2.0–2.4)
+- **Prompt:**
+> 1. Add CORS_ORIGINS, Allowed hosts, web port, and domain name setups in env variables. Strictly use them from there, don't hardcode anything which might give issue during prod deployment.
+> 2. Going forward always provide me a list of UAT check at the end of every response. UAT pass gate will setup the ground for next phases development.
+> 3. Decisions required -
+> 3.1. Creator Outlier - Last 20 uploads
+> 3.2. Default seeded connectors - yes pre-seed few connectors.
+> 3.3. 48-hour delta-proof - yes. everything goes through a fact checking layer.
+> 4. The trend connectors should also have a dashboard screen that shows what all has been scrapped or read and show scoring of each, which was shortlist for video, which was dropped and why, some other metriccs for better understanding of the scrapped data.
+> 5. Just like trends, creator outlier should also have a dashboard screen - grouped view, individual creator view, individual video analyzed view, and so on about what was shortlisted, summaries for each video which was dropped and why, some other relevant metrics calculated for better understanding of the analyzed data.
+
+- **Outputs:** *(in progress)*
+- **Decisions Triggered:** `DEC-004` (20 uploads outlier window), `DEC-005` (pre-seeded connectors), `DEC-006` (48h Delta-Proof fact-checking layer), `DEC-007` (env-only prod host/CORS/domain config + Trend/Outlier analytics tables).

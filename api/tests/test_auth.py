@@ -31,6 +31,17 @@ async def test_login_success_and_me(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
+async def test_env_cors_and_allowed_hosts(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "DOMAIN_NAME", "studio.example.com")
+    monkeypatch.setattr(settings, "CORS_ORIGINS", "https://app.example.com")
+    monkeypatch.setattr(settings, "ALLOWED_HOSTS", "api.example.com")
+    assert "https://studio.example.com" in settings.cors_origin_list
+    assert "https://app.example.com" in settings.cors_origin_list
+    assert "studio.example.com" in settings.allowed_host_list
+    assert "api.example.com" in settings.allowed_host_list
+
+
+@pytest.mark.asyncio
 async def test_login_invalid_and_unauthenticated_guard(client: AsyncClient) -> None:
     bad = await client.post(
         "/api/v1/auth/login",

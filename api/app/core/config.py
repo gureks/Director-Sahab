@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = "admin@directorsahab.dev"
     ADMIN_PASSWORD: str = "change-me-in-production"
 
-    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
+    DOMAIN_NAME: str = "localhost"
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001"
+    ALLOWED_HOSTS: str = "*"
 
     DEFAULT_LLM_MODEL: str = "gemini-2.5-flash"
     USD_TO_INR_RATE: float = 92.69
@@ -28,12 +30,24 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str = ""
     HEYGEN_API_KEY: str = ""
 
-    VOICESTUDIO_BASE_URL: str = "http://voicestudio:3900"
+    VOICESTUDIO_BASE_URL: str = "http://host.docker.internal:3900"
     OMNIVOICE_API_KEY: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+        if self.DOMAIN_NAME and self.DOMAIN_NAME != "localhost":
+            https_origin = f"https://{self.DOMAIN_NAME}"
+            if https_origin not in origins:
+                origins.append(https_origin)
+        return origins
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        hosts = [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
+        if self.DOMAIN_NAME and self.DOMAIN_NAME not in hosts and "*" not in hosts:
+            hosts.append(self.DOMAIN_NAME)
+        return hosts or ["*"]
 
 
 settings = Settings()
