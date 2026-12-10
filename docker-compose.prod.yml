@@ -1,0 +1,21 @@
+services:
+  api:
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    environment:
+      APP_ENV: production
+
+  worker:
+    restart: unless-stopped
+    command: arq app.worker.WorkerSettings
+    environment:
+      APP_ENV: production
+
+  web:
+    restart: unless-stopped
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+      target: runner
+    environment:
+      NODE_ENV: production

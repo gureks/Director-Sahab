@@ -1,0 +1,8 @@
+pyproject.toml
+app/worker.py
+director_sahab_worker.egg-info/PKG-INFO
+director_sahab_worker.egg-info/SOURCES.txt
+director_sahab_worker.egg-info/dependency_links.txt
+director_sahab_worker.egg-info/requires.txt
+director_sahab_worker.egg-info/top_level.txt
+tests/test_worker.py

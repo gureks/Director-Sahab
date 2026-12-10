@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "director-sahab-worker"
+version = "0.1.0"
+description = "Director Sahab Studio ARQ Media & Pipeline Worker"
+requires-python = ">=3.12"
+dependencies = [
+  "arq>=0.26.1",
+  "httpx>=0.28.0",
+  "pydantic-settings>=2.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.0",
+  "pytest-asyncio>=0.24.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

@@ -1,0 +1,94 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.core.security import AuthContext, get_auth_context
+from app.models.tables import Creator
+from app.schemas.creator import CreatorCreate, CreatorOut, CreatorUpdate
+
+router = APIRouter(prefix="/creators", tags=["creators"])
+
+
+@router.get("", response_model=list[CreatorOut])
+async def list_creators(
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> list[Creator]:
+    """List all creator personas in the active workspace."""
+    stmt = (
+        select(Creator)
+        .where(Creator.workspace_id == auth.workspace_id)
+        .order_by(Creator.created_at.asc())
+    )
+    return list((await db.execute(stmt)).scalars().all())
+
+
+@router.post("", response_model=CreatorOut, status_code=status.HTTP_201_CREATED)
+async def create_creator(
+    payload: CreatorCreate,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> Creator:
+    """Create a new creator persona in the active workspace."""
+    creator = Creator(
+        workspace_id=auth.workspace_id,
+        handle=payload.handle,
+        display_name=payload.display_name,
+        brand_voice_prompt=payload.brand_voice_prompt,
+        phonetic_dictionary=payload.phonetic_dictionary,
+        default_speech_rate=payload.default_speech_rate,
+        voicestudio_voice_id=payload.voicestudio_voice_id,
+        heygen_look_pool=payload.heygen_look_pool,
+        platform_cta_configs=payload.platform_cta_configs,
+        proxy_config=payload.proxy_config,
+    )
+    db.add(creator)
+    await db.commit()
+    await db.refresh(creator)
+    return creator
+
+
+@router.patch("/{creator_id}", response_model=CreatorOut)
+async def update_creator(
+    creator_id: uuid.UUID,
+    payload: CreatorUpdate,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> Creator:
+    """Update an existing creator persona."""
+    stmt = select(Creator).where(
+        Creator.id == creator_id,
+        Creator.workspace_id == auth.workspace_id,
+    )
+    creator = (await db.execute(stmt)).scalar_one_or_none()
+    if creator is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Creator not found")
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(creator, field, value)
+
+    await db.commit()
+    await db.refresh(creator)
+    return creator
+
+
+@router.delete("/{creator_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_creator(
+    creator_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a creator persona from the active workspace."""
+    stmt = select(Creator).where(
+        Creator.id == creator_id,
+        Creator.workspace_id == auth.workspace_id,
+    )
+    creator = (await db.execute(stmt)).scalar_one_or_none()
+    if creator is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Creator not found")
+
+    await db.delete(creator)
+    await db.commit()
