@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -60,10 +60,13 @@ export interface JobDetailData {
       task_logs?: Array<{ step: string; status: string; detail: string; timestamp: string }>;
       hooks_audio?: string[];
       body_audio_key?: string;
+      master_audio_key?: string;
+      compiled_preview_key?: string;
       final_video_key?: string;
       avatar_video_key?: string;
       top_preview_key?: string;
     };
+    ordered_style_skill_ids?: string[];
   };
   topic_seed: {
     id: string;
@@ -154,10 +157,54 @@ export function JobDetailClient({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     render: defaultExpandedKey === "render",
     timeline: defaultExpandedKey === "timeline",
+    assets: false,
     hooks: defaultExpandedKey === "hooks",
     feedback: false,
     delta: false,
   });
+
+  const [jobStyles, setJobStyles] = useState<Array<{ id: string; name: string; style_spec?: { renderer?: string; motion_preset?: string } }>>([]);
+  const [selectedStyleIds, setSelectedStyleIds] = useState<string[]>(initialDetail.job.ordered_style_skill_ids || []);
+  const [jobAssets, setJobAssets] = useState<Array<{ storage_key: string; source: string; search_keyword: string; metadata: Record<string, unknown>; in_use: boolean; used_at_timestamps: string[] }>>([]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    apiFetch<Array<{ id: string; name: string; style_spec?: { renderer?: string; motion_preset?: string } }>>(
+      "/api/v1/styles",
+      accessToken
+    ).then(setJobStyles).catch(() => {});
+    apiFetch<Array<{ storage_key: string; source: string; search_keyword: string; metadata: Record<string, unknown>; in_use: boolean; used_at_timestamps: string[] }>>(
+      `/api/v1/jobs/${detail.job.id}/assets`,
+      accessToken
+    ).then(setJobAssets).catch(() => {});
+  }, [accessToken, detail.job.id]);
+
+  const handleSaveJobStyleStack = async (ids: string[]) => {
+    setSelectedStyleIds(ids);
+    await apiFetch(`/api/v1/styles/jobs/${detail.job.id}/stack`, accessToken, {
+      method: "PATCH",
+      body: JSON.stringify({ ordered_style_skill_ids: ids }),
+    });
+    notifs?.pushNotification({
+      level: "success",
+      title: "Style Stack Updated",
+      message: `${ids.length} design skill(s) attached to this job.`,
+      job_id: detail.job.id,
+    });
+  };
+
+  const handleRegenerateJobVisuals = async () => {
+    await apiFetch(`/api/v1/jobs/${detail.job.id}/regenerate-visuals`, accessToken, { method: "POST" });
+    notifs?.pushNotification({
+      level: "info",
+      title: "Storyboard Rendering Started",
+      message: "Re-running micro-paced visual waterfall & storyboard preview.",
+      job_id: detail.job.id,
+    });
+    setTimeout(() => {
+      refreshDetail().catch(() => {});
+    }, 2500);
+  };
 
   const toggleSection = (key: string) =>
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -363,16 +410,33 @@ export function JobDetailClient({
               {audioError && <p className="text-xs text-rose-500">{audioError}</p>}
             </div>
           </div>
-          {detail.job.artifacts?.body_audio_key && (
-            <div className="flex flex-wrap items-center gap-2">
-              <audio controls className="h-8 max-w-xs" src={`/api/assets/${detail.job.artifacts.body_audio_key}`} />
-              <AssetActions
-                assetKey={detail.job.artifacts.body_audio_key}
-                title={`${detail.job.topic_title} - Body Audio`}
-                onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
-              />
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {(detail.job.artifacts?.master_audio_key || detail.job.artifacts?.body_audio_key) && (
+              <div className="flex flex-wrap items-center gap-2">
+                <audio
+                  controls
+                  className="h-8 max-w-xs"
+                  src={`/api/assets/${detail.job.artifacts.master_audio_key || detail.job.artifacts.body_audio_key}`}
+                />
+                <AssetActions
+                  assetKey={(detail.job.artifacts.master_audio_key || detail.job.artifacts.body_audio_key)!}
+                  title={`${detail.job.topic_title} - Master Audio`}
+                  onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+                />
+              </div>
+            )}
+            {(detail.job.artifacts?.hooks_audio || []).map((hk, hIdx) => (
+              <div key={hk} className="flex items-center gap-1.5 rounded border border-border bg-muted/30 px-2 py-1 text-[11px]">
+                <span className="font-medium">Hook {hIdx + 1}</span>
+                <audio controls className="h-7 w-36" src={`/api/assets/${hk}`} />
+                <AssetActions
+                  assetKey={hk}
+                  title={`${detail.job.topic_title} - Hook ${hIdx + 1}`}
+                  onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+                />
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
 
@@ -512,7 +576,7 @@ export function JobDetailClient({
         )}
       </Card>
 
-      {/* 2. Latest-first: Line-by-Line Timestamped Timeline Editor (Phase 4) */}
+      {/* 2. Latest-first: Line-by-Line Timestamped Timeline Editor */}
       <Card id="timeline-section">
         <CardHeader
           className="cursor-pointer select-none py-3"
@@ -521,10 +585,16 @@ export function JobDetailClient({
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-base">
               {openSections.timeline ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-              Timestamped Timeline &amp; Visual Waterfall
+              Timestamped Timeline &amp; Storyboard
               {defaultExpandedKey === "timeline" && <Badge variant="warning">Action Needed</Badge>}
             </CardTitle>
-            <Badge variant="outline">Phase 4 Editor</Badge>
+            <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+              <Link href={`/jobs/${detail.job.id}/timeline`}>
+                <Button size="sm" variant="outline" className="h-7 text-xs">
+                  Open Full Timeline Editor
+                </Button>
+              </Link>
+            </div>
           </div>
         </CardHeader>
         {openSections.timeline && (
@@ -532,6 +602,11 @@ export function JobDetailClient({
             <TimelineEditor
               jobId={detail.job.id}
               accessToken={accessToken}
+              compiledPreviewKey={detail.job.artifacts?.compiled_preview_key || detail.job.artifacts?.top_preview_key}
+              availableStyles={jobStyles}
+              orderedStyleIds={selectedStyleIds}
+              onSaveStyleStack={handleSaveJobStyleStack}
+              onRegenerateVisuals={handleRegenerateJobVisuals}
               onNotify={(msg) =>
                 notifs?.pushNotification({
                   level: "info",
@@ -541,6 +616,65 @@ export function JobDetailClient({
                 })
               }
             />
+          </CardContent>
+        )}
+      </Card>
+
+      {/* Extracted & Visual Assets Gallery */}
+      <Card id="assets-section">
+        <CardHeader
+          className="cursor-pointer select-none py-3"
+          onClick={() => toggleSection("assets")}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              {openSections.assets ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              Extracted &amp; Visual Assets ({jobAssets.length})
+            </CardTitle>
+            <Badge variant="outline">
+              {jobAssets.filter((a) => a.in_use).length} In Use
+            </Badge>
+          </div>
+        </CardHeader>
+        {openSections.assets && (
+          <CardContent>
+            {jobAssets.length === 0 ? (
+              <p className="text-xs text-muted-foreground">No extracted or rendered assets yet.</p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {jobAssets.map((asset) => (
+                  <div
+                    key={asset.storage_key}
+                    className={`rounded-lg border p-2.5 text-xs space-y-1.5 ${
+                      asset.in_use
+                        ? "border-2 border-emerald-500 bg-emerald-500/5"
+                        : "border-border bg-muted/20"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <Badge variant={asset.in_use ? "success" : "outline"} className="text-[10px]">
+                        {asset.source}
+                      </Badge>
+                      {asset.in_use && (
+                        <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          In Use
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate font-mono text-[10px] text-muted-foreground" title={asset.storage_key}>
+                      {asset.storage_key}
+                    </p>
+                    <p className="text-[11px]">
+                      <span className="font-semibold">Keyword:</span> {asset.search_keyword || "—"}
+                    </p>
+                    <p className="text-[11px]">
+                      <span className="font-semibold">Timestamps:</span>{" "}
+                      {asset.used_at_timestamps.length > 0 ? asset.used_at_timestamps.join(", ") : "Unused"}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         )}
       </Card>
@@ -597,7 +731,6 @@ export function JobDetailClient({
                             </Badge>
                           )}
                           <p>{h.display_text}</p>
-                          <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
                           {h.audio_key && (
                             <div className="mt-2 space-y-1.5">
                               <audio controls className="h-8 w-full" src={`/api/assets/${h.audio_key}`} />
@@ -631,7 +764,6 @@ export function JobDetailClient({
                 <div className="space-y-1 text-xs">
                   <p className="font-semibold">Body Script</p>
                   <p>{rev.body_display_text}</p>
-                  <p className="text-muted-foreground italic">Phonetic: {rev.body_phonetic_text}</p>
                 </div>
               </div>
             ))

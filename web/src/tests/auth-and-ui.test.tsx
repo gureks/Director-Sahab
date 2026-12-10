@@ -70,7 +70,7 @@ describe("SidebarNav", () => {
     expect(screen.getByText("Personas & Feeds")).toBeTruthy();
     expect(screen.getByText("Observability")).toBeTruthy();
 
-    const creatorLink = screen.getByText("Creator Studio").closest("li")!;
+    const creatorLink = screen.getByText("Persona Studio").closest("li")!;
     fireEvent.mouseEnter(creatorLink);
     expect(screen.getByText("All Personas")).toBeTruthy();
     expect(screen.getByText("New Persona")).toBeTruthy();

@@ -41,10 +41,21 @@ export interface AlternativeCandidate {
   asset_type: string;
 }
 
+interface StyleOption {
+  id: string;
+  name: string;
+  style_spec?: { renderer?: string; motion_preset?: string };
+}
+
 interface TimelineEditorProps {
   jobId: string;
   accessToken: string;
   initialSegments?: TimelineSegment[];
+  compiledPreviewKey?: string | null;
+  availableStyles?: StyleOption[];
+  orderedStyleIds?: string[];
+  onSaveStyleStack?: (ids: string[]) => Promise<void>;
+  onRegenerateVisuals?: () => Promise<void>;
   onNotify?: (message: string) => void;
 }
 
@@ -76,10 +87,17 @@ function formatMsRange(startMs: number, endMs: number): string {
   return `${startMs}ms - ${endMs}ms`;
 }
 
+const EMPTY_STYLE_IDS: string[] = [];
+
 export function TimelineEditor({
   jobId,
   accessToken,
   initialSegments,
+  compiledPreviewKey,
+  availableStyles = [],
+  orderedStyleIds = EMPTY_STYLE_IDS,
+  onSaveStyleStack,
+  onRegenerateVisuals,
   onNotify,
 }: TimelineEditorProps) {
   const [segments, setSegments] = useState<TimelineSegment[]>(initialSegments ?? []);
@@ -88,6 +106,23 @@ export function TimelineEditor({
   const [activeLineIndex, setActiveLineIndex] = useState<number | null>(
     initialSegments?.[0]?.line_index ?? null
   );
+  const [transcriptQuery, setTranscriptQuery] = useState("");
+  const [regenLoading, setRegenLoading] = useState(false);
+  const [localStackIds, setLocalStackIds] = useState<string[]>(orderedStyleIds);
+  const compiledVideoRef = useRef<HTMLVideoElement | null>(null);
+  const orderedStyleKey = orderedStyleIds.join(",");
+
+  useEffect(() => {
+    setLocalStackIds(orderedStyleIds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderedStyleKey]);
+
+  const handleSelectSegment = (seg: TimelineSegment) => {
+    setActiveLineIndex(seg.line_index);
+    if (compiledVideoRef.current) {
+      compiledVideoRef.current.currentTime = Math.max(0, seg.start_ms / 1000);
+    }
+  };
 
   // Resizable timeline container height (px) via Pointer Events
   const [panelHeight, setPanelHeight] = useState<number>(380);
@@ -333,7 +368,7 @@ export function TimelineEditor({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Active Segment Preview
+              {compiledPreviewKey ? "Compiled Video Preview" : "Active Segment Preview"}
             </span>
             {activeSegment && (
               <Badge variant="outline" className="font-mono text-[11px]">
@@ -342,7 +377,37 @@ export function TimelineEditor({
             )}
           </div>
 
-          {activeSegment && (
+          {compiledPreviewKey ? (
+            <div className="space-y-3">
+              <div className="overflow-hidden rounded-md border border-border bg-black/90">
+                <video
+                  ref={compiledVideoRef}
+                  controls
+                  className="aspect-[9/16] max-h-[520px] w-full object-contain"
+                  src={resolvePreviewSrc(compiledPreviewKey)}
+                />
+              </div>
+              {activeSegment && (
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant={SOURCE_BADGE_MAP[activeSegment.asset_type]?.variant ?? "outline"}>
+                      {SOURCE_BADGE_MAP[activeSegment.asset_type]?.label ?? activeSegment.asset_type}
+                    </Badge>
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {activeSegment.motion_preset}
+                    </Badge>
+                  </div>
+                  <p className="font-medium text-foreground">{activeSegment.spoken_text}</p>
+                </div>
+              )}
+              <AssetActions
+                assetKey={compiledPreviewKey}
+                title={`Compiled Timeline (${segments.length} cuts)`}
+                accessToken={accessToken}
+                onNotify={onNotify}
+              />
+            </div>
+          ) : activeSegment ? (
             <div className="space-y-3">
               <div className="overflow-hidden rounded-md border border-border bg-black/90">
                 {activeSegment.asset_storage_key ? (
@@ -397,27 +462,92 @@ export function TimelineEditor({
                 />
               )}
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* Right/Bottom: Draggable & Resizable Scrollable Segment List */}
         <div className="flex flex-col rounded-lg border border-border bg-card lg:col-span-7">
-          <div className="flex items-center justify-between border-b border-border px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
             <span className="flex items-center gap-1.5 font-semibold">
               <Layers className="h-3.5 w-3.5 text-primary" />
-              Segments ({segments.length})
+              Line-by-Line Timeline ({segments.length} cuts · {((segments[segments.length - 1]?.end_ms || 0) / 1000).toFixed(1)}s)
             </span>
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {panelHeight}px
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={transcriptQuery}
+                  onChange={(e) => setTranscriptQuery(e.target.value)}
+                  placeholder="Search transcript..."
+                  className="h-7 w-40 pl-7 text-[11px]"
+                />
+              </div>
+              {onRegenerateVisuals && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 text-[11px]"
+                  disabled={regenLoading}
+                  onClick={async () => {
+                    setRegenLoading(true);
+                    try {
+                      await onRegenerateVisuals();
+                    } finally {
+                      setRegenLoading(false);
+                    }
+                  }}
+                >
+                  <RefreshCw className={`h-3 w-3 ${regenLoading ? "animate-spin" : ""}`} />
+                  {regenLoading ? "Rendering..." : "Regen Visuals"}
+                </Button>
+              )}
+            </div>
           </div>
+
+          {availableStyles.length > 0 && onSaveStyleStack && (
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-border bg-muted/20 px-3 py-2 text-[11px]">
+              <span className="font-semibold text-muted-foreground">Style Stack:</span>
+              {availableStyles.map((st) => {
+                const active = localStackIds.includes(st.id);
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={async () => {
+                      const next = active
+                        ? localStackIds.filter((id) => id !== st.id)
+                        : [...localStackIds, st.id];
+                      setLocalStackIds(next);
+                      await onSaveStyleStack(next);
+                    }}
+                    className={`rounded-full border px-2 py-0.5 transition ${
+                      active
+                        ? "border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-medium"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {active ? `${localStackIds.indexOf(st.id) + 1}. ` : "+ "}
+                    {st.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div
             data-testid="timeline-scroll-container"
             className="space-y-2 overflow-y-auto p-3"
             style={{ height: `${panelHeight}px` }}
           >
-            {segments.map((seg) => {
+            {segments
+              .filter(
+                (seg) =>
+                  !transcriptQuery.trim() ||
+                  seg.spoken_text.toLowerCase().includes(transcriptQuery.trim().toLowerCase()) ||
+                  seg.asset_type.toLowerCase().includes(transcriptQuery.trim().toLowerCase())
+              )
+              .map((seg) => {
               const isFocused = activeSegment?.line_index === seg.line_index;
               const badgeInfo = SOURCE_BADGE_MAP[seg.asset_type] ?? {
                 label: seg.asset_type,
@@ -431,7 +561,7 @@ export function TimelineEditor({
                 <div
                   key={seg.id}
                   data-testid={`timeline-segment-row-${seg.line_index}`}
-                  onClick={() => setActiveLineIndex(seg.line_index)}
+                  onClick={() => handleSelectSegment(seg)}
                   onDragOver={(e) => {
                     e.preventDefault();
                     setDragOverLine(seg.line_index);

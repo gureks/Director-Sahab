@@ -59,7 +59,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
     title: "Personas & Feeds",
     items: [
       {
-        label: "Creator Studio",
+        label: "Persona Studio",
         href: "/creators",
         icon: Users,
         subItems: [
@@ -77,7 +77,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
         ],
       },
       {
-        label: "Creator Outliers",
+        label: "Persona Outliers",
         href: "/outliers",
         icon: TrendingUp,
         subItems: [

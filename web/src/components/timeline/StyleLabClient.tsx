@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Edit3,
   ExternalLink,
   Film,
   Layers,
@@ -30,6 +31,7 @@ export interface StyleSkill {
   name: string;
   origin_type: string;
   source_url: string | null;
+  raw_markdown?: string | null;
   style_spec: {
     slug?: string;
     renderer?: string;
@@ -87,6 +89,51 @@ export function StyleLabClient({
   const [importSourceUrl, setImportSourceUrl] = useState("");
   const [importRawSpec, setImportRawSpec] = useState("");
   const [importing, setImporting] = useState(false);
+
+  // View / Edit SKILL.md state
+  const [editingStyle, setEditingStyle] = useState<StyleSkill | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editMarkdown, setEditMarkdown] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const openEditStyle = (style: StyleSkill) => {
+    setEditingStyle(style);
+    setEditName(style.name);
+    setEditMarkdown(style.raw_markdown || style.style_spec?.raw_spec || style.style_spec?.description || "");
+    setError(null);
+  };
+
+  const handleSaveStyleEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingStyle) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const updated = await apiFetch<StyleSkill>(`/api/v1/styles/${editingStyle.id}`, accessToken, {
+        method: "PATCH",
+        body: JSON.stringify({ name: editName.trim(), raw_markdown: editMarkdown }),
+      });
+      setStyles((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+      setEditingStyle(null);
+      setStatusMessage(`Updated "${updated.name}" SKILL.md specification.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update style skill");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDeleteStyle = async (id: string) => {
+    setError(null);
+    try {
+      await apiFetch<void>(`/api/v1/styles/${id}`, accessToken, { method: "DELETE" });
+      setStyles((prev) => prev.filter((s) => s.id !== id));
+      if (editingStyle?.id === id) setEditingStyle(null);
+      setStatusMessage("Style skill deleted.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete style skill");
+    }
+  };
 
   // Extract from Video URL form state
   const [extractVideoUrl, setExtractVideoUrl] = useState("");
@@ -273,7 +320,46 @@ export function StyleLabClient({
 
       {/* Tab 1: Style Library */}
       {activeTab === "library" && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="style-library-grid">
+        <div className="space-y-4">
+          {editingStyle && (
+            <Card className="border-primary/50">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">View &amp; Edit SKILL.md — {editingStyle.name}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSaveStyleEdit} className="space-y-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-style-name">Skill Name</Label>
+                    <Input
+                      id="edit-style-name"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="edit-style-md">SKILL.md / Mechanism Specification</Label>
+                    <Textarea
+                      id="edit-style-md"
+                      rows={8}
+                      className="font-mono text-xs"
+                      value={editMarkdown}
+                      onChange={(e) => setEditMarkdown(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setEditingStyle(null)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" size="sm" disabled={savingEdit}>
+                      {savingEdit ? "Saving..." : "Save SKILL.md"}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-testid="style-library-grid">
           {styles.map((style) => {
             const palette = style.style_spec?.palette || {};
             const typo = style.style_spec?.typography || {};
@@ -358,10 +444,27 @@ export function StyleLabClient({
                       </a>
                     )}
                   </div>
+
+                  {style.raw_markdown && (
+                    <pre className="max-h-24 overflow-hidden rounded border border-border/60 bg-muted/40 p-2 font-mono text-[10px] text-muted-foreground whitespace-pre-wrap">
+                      {style.raw_markdown.slice(0, 180)}...
+                    </pre>
+                  )}
+
+                  <div className="flex items-center justify-between pt-1">
+                    <Button type="button" variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => openEditStyle(style)}>
+                      <Edit3 className="h-3 w-3" />
+                      Edit SKILL.md
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" className="h-7 text-rose-500" onClick={() => handleDeleteStyle(style.id)}>
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
                 </CardContent>
               </Card>
             );
           })}
+        </div>
         </div>
       )}
 

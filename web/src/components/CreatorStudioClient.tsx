@@ -31,6 +31,7 @@ export interface CreatorRecord {
   id: string;
   handle: string;
   display_name: string;
+  avatar_url?: string | null;
   brand_voice_prompt: string;
   persona_profile?: PersonaProfile;
   phonetic_dictionary: Record<string, string>;
@@ -50,6 +51,7 @@ interface FormState {
   id: string | null;
   handle: string;
   display_name: string;
+  avatar_url: string;
   brand_voice_prompt: string;
   voicestudio_voice_id: string;
   speech_rate: number;
@@ -74,6 +76,7 @@ const emptyForm = (): FormState => ({
   id: null,
   handle: "@",
   display_name: "",
+  avatar_url: "",
   brand_voice_prompt: "",
   voicestudio_voice_id: "",
   speech_rate: 1.15,
@@ -183,6 +186,7 @@ export function CreatorStudioClient({
       id: c.id,
       handle: c.handle,
       display_name: c.display_name,
+      avatar_url: c.avatar_url || "",
       brand_voice_prompt: c.brand_voice_prompt,
       voicestudio_voice_id: c.voicestudio_voice_id,
       speech_rate: Number(c.default_speech_rate) || 1.15,
@@ -241,6 +245,7 @@ export function CreatorStudioClient({
     const payload = {
       handle: form.handle.trim(),
       display_name: form.display_name.trim(),
+      avatar_url: form.avatar_url.trim() || null,
       brand_voice_prompt: form.brand_voice_prompt.trim(),
       voicestudio_voice_id: form.voicestudio_voice_id.trim(),
       default_speech_rate: form.speech_rate.toFixed(2),
@@ -305,13 +310,36 @@ export function CreatorStudioClient({
     setForm({ ...form, speech_rate: rate });
   };
 
+  const handleUploadAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !form?.id) return;
+    setError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/creators/${form.id}/avatar`, {
+        method: "POST",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: fd,
+      });
+      if (!res.ok) throw new Error(`Avatar upload failed (${res.status})`);
+      const updated = (await res.json()) as CreatorRecord;
+      setForm({ ...form, avatar_url: updated.avatar_url || "" });
+      setCreators((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload avatar");
+    } finally {
+      e.target.value = "";
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Creator Persona Studio</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Persona &amp; Avatar Studio</h1>
           <p className="text-sm text-muted-foreground">
-            Manage unlimited creator identities, phonetic dictionaries, VoiceStudio IDs, and HeyGen look pools.
+            Manage persona identities, avatars, VoiceStudio IDs, and HeyGen look pools.
           </p>
         </div>
         <Button
@@ -321,17 +349,47 @@ export function CreatorStudioClient({
           }}
         >
           <Plus className="mr-2 h-4 w-4" />
-          New Creator
+          New Persona
         </Button>
       </div>
 
       {form && (
         <Card className="border-primary/50">
           <CardHeader>
-            <CardTitle>{form.id ? `Edit ${form.handle}` : "Create Creator Persona"}</CardTitle>
+            <CardTitle>{form.id ? `Edit ${form.handle}` : "Create Persona"}</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSave} className="space-y-4">
+              {form.id && (
+                <div className="flex flex-wrap items-center gap-4 rounded-lg border border-border bg-muted/30 p-3">
+                  {form.avatar_url ? (
+                    <img
+                      src={form.avatar_url}
+                      alt={form.display_name}
+                      className="h-14 w-14 rounded-full object-cover border border-border"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-14 items-center justify-center rounded-full bg-primary/10 text-lg font-bold text-primary">
+                      {(form.display_name || "P").slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Persona Avatar Image</Label>
+                    <div>
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Avatar</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleUploadAvatar}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor="handle">Handle</Label>
@@ -368,7 +426,7 @@ export function CreatorStudioClient({
               <div className="space-y-3 rounded-lg border border-border bg-secondary/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <Label className="text-sm font-semibold">Persona Guideline Extractor (BL-005)</Label>
+                    <Label className="text-sm font-semibold">Persona Guideline Extractor</Label>
                     <p className="text-xs text-muted-foreground">
                       Upload a <code>.md</code> persona file or paste guidelines to auto-fill tone, lexicon, and taboo rules.
                     </p>
@@ -626,14 +684,27 @@ export function CreatorStudioClient({
           return (
             <Card key={creator.id}>
               <CardHeader className="flex flex-row items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-2">
-                    <span>{creator.display_name}</span>
-                    <Badge variant="secondary">{creator.handle}</Badge>
-                  </CardTitle>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Rate: {creator.default_speech_rate}x · Voice ID: {creator.voicestudio_voice_id}
-                  </p>
+                <div className="flex items-center gap-3">
+                  {creator.avatar_url ? (
+                    <img
+                      src={creator.avatar_url}
+                      alt={creator.display_name}
+                      className="h-10 w-10 rounded-full object-cover border border-border shrink-0"
+                    />
+                  ) : (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary">
+                      {creator.display_name.slice(0, 1).toUpperCase()}
+                    </div>
+                  )}
+                  <div>
+                    <CardTitle className="flex items-center gap-2">
+                      <span>{creator.display_name}</span>
+                      <Badge variant="secondary">{creator.handle}</Badge>
+                    </CardTitle>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Rate: {creator.default_speech_rate}x · Voice ID: {creator.voicestudio_voice_id}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex gap-1">
                   <Button variant="ghost" size="sm" onClick={() => openEdit(creator)} title="Edit">
