@@ -10,6 +10,8 @@ requires-python = ">=3.12"
 dependencies = [
   "arq>=0.26.1",
   "httpx>=0.28.0",
+  "pillow>=11.0.0",
+  "playwright>=1.49.0",
   "pydantic-settings>=2.6.0",
 ]
 

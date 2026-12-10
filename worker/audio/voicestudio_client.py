@@ -50,7 +50,8 @@ def apply_pronunciation_overrides(
         return text
 
     result = text.strip()
-    result = re.sub(r"[*_`#]+", "", result)
+    result = re.sub(r"[*`#]+", "", result)
+    result = re.sub(r"(?<!\w)_+|_+(?!\w)", "", result)
     result = result.replace("—", ", ").replace("–", ", ").replace("--", ", ")
 
     custom = phonetic_dictionary or {}

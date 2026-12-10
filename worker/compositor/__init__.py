@@ -1,0 +1,53 @@
+from compositor.ffmpeg_stitcher import (
+    CENTER_SEAM_Y,
+    HALF_HEIGHT,
+    OUTPUT_HEIGHT,
+    OUTPUT_WIDTH,
+    SubtitleCue,
+    build_split_screen_ffmpeg_command,
+    composite_split_screen,
+    generate_center_seam_ass,
+)
+from compositor.heygen_client import (
+    DEFAULT_HEYGEN_API_URL,
+    DEFAULT_HEYGEN_COST_PER_SEC_USD,
+    REQUIRED_STAGE,
+    HeyGenClient,
+    HeyGenConfigError,
+    HeyGenGateError,
+    HeyGenRenderError,
+    HeyGenRenderResult,
+    build_heygen_cost_ledger_entry,
+    calculate_heygen_cost_usd,
+    ensure_heygen_gate,
+)
+from compositor.look_shuffler import (
+    assign_job_avatar_look,
+    choose_non_repeating_look,
+    select_and_update_look,
+)
+
+__all__ = [
+    "CENTER_SEAM_Y",
+    "DEFAULT_HEYGEN_API_URL",
+    "DEFAULT_HEYGEN_COST_PER_SEC_USD",
+    "HALF_HEIGHT",
+    "HeyGenClient",
+    "HeyGenConfigError",
+    "HeyGenGateError",
+    "HeyGenRenderError",
+    "HeyGenRenderResult",
+    "OUTPUT_HEIGHT",
+    "OUTPUT_WIDTH",
+    "REQUIRED_STAGE",
+    "SubtitleCue",
+    "assign_job_avatar_look",
+    "build_heygen_cost_ledger_entry",
+    "build_split_screen_ffmpeg_command",
+    "calculate_heygen_cost_usd",
+    "choose_non_repeating_look",
+    "composite_split_screen",
+    "ensure_heygen_gate",
+    "generate_center_seam_ass",
+    "select_and_update_look",
+]
