@@ -63,6 +63,8 @@ class PipelineJobOut(BaseModel):
     creator_id: uuid.UUID
     creator_handle: str
     topic_title: str
+    source_url: str | None = None
+    source_type: str | None = None
     stage: str
     active_revision: int
     selected_hook_index: int | None
@@ -120,7 +122,7 @@ async def _fetch_workspace_jobs(
     creator_id: uuid.UUID | None = None,
 ) -> list[PipelineJobOut]:
     stmt = (
-        select(ProductionJob, Creator.handle, TopicSeed.title)
+        select(ProductionJob, Creator.handle, TopicSeed.title, TopicSeed.source_url, TopicSeed.source_type)
         .join(Creator, Creator.id == ProductionJob.creator_id)
         .join(TopicSeed, TopicSeed.id == ProductionJob.topic_seed_id)
         .where(ProductionJob.workspace_id == workspace_id)
@@ -135,7 +137,7 @@ async def _fetch_workspace_jobs(
     if not rows:
         return []
 
-    job_ids = [job.id for job, _, _ in rows]
+    job_ids = [job.id for job, _, _, _, _ in rows]
 
     cost_stmt = (
         select(TokenUsageLog.job_id, func.coalesce(func.sum(TokenUsageLog.cost_inr), Decimal("0")))
@@ -170,6 +172,8 @@ async def _fetch_workspace_jobs(
             creator_id=job.creator_id,
             creator_handle=handle,
             topic_title=title,
+            source_url=source_url,
+            source_type=source_type,
             stage=job.stage,
             active_revision=job.active_revision,
             selected_hook_index=job.selected_hook_index,
@@ -179,7 +183,7 @@ async def _fetch_workspace_jobs(
             created_at=job.created_at,
             updated_at=job.updated_at,
         )
-        for job, handle, title in rows
+        for job, handle, title, source_url, source_type in rows
     ]
 
 
@@ -265,7 +269,23 @@ async def _apply_transition(
     if selected_hook_index is not None:
         job.selected_hook_index = selected_hook_index
 
-    job.stage = next_stage
+    # Auto-skip already-executed steps up to the next pending user action
+    # (never auto-skipping into the Zero-Dollar Paid Gate AVATAR_RENDERING).
+    resolved_stage = next_stage
+    if resolved_stage == "SCRIPT_REVIEW":
+        has_rev = (
+            await db.execute(
+                select(ScriptRevision.id).where(ScriptRevision.job_id == job.id).limit(1)
+            )
+        ).scalar_one_or_none()
+        if has_rev is not None:
+            resolved_stage = "VOICE_AUDITION"
+    if resolved_stage == "VOICE_AUDITION":
+        artifacts = job.artifacts or {}
+        if artifacts.get("audio_status") == "ready" and job.selected_hook_index is not None:
+            resolved_stage = "STORYBOARD_VISUALS"
+
+    job.stage = resolved_stage
     job.updated_at = now
     await record_preference_memory(
         db=db,

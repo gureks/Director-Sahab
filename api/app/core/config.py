@@ -1,23 +1,24 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables."""
+    """Application settings loaded strictly from environment variables / .env."""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     APP_NAME: str = "Director Sahab Studio API"
     APP_ENV: str = "development"
 
-    DATABASE_URL: str = "postgresql+asyncpg://director:director_dev_pass@localhost:5432/director_sahab"
-    REDIS_URL: str = "redis://localhost:6379/0"
+    DATABASE_URL: str = Field(..., min_length=1)
+    REDIS_URL: str = Field(..., min_length=1)
 
-    JWT_SECRET: str = "dev-jwt-secret-change-in-production"
+    JWT_SECRET: str = Field(..., min_length=8)
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
-    ADMIN_EMAIL: str = "admin@directorsahab.dev"
-    ADMIN_PASSWORD: str = "change-me-in-production"
+    ADMIN_EMAIL: str = Field(..., min_length=3)
+    ADMIN_PASSWORD: str = Field(..., min_length=1)
 
     DOMAIN_NAME: str = "localhost"
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001"

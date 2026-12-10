@@ -8,10 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.tables import TokenUsageLog
 
-# Pricing per 1M tokens in USD
+# Pricing per 1M tokens in USD (includes thinking/reasoning output rates)
 MODEL_RATES_USD_PER_1M: dict[str, tuple[Decimal, Decimal]] = {
-    "gemini-3.5-flash": (Decimal("0.15"), Decimal("0.60")),
-    "gemini-2.5-flash": (Decimal("0.15"), Decimal("0.60")),
+    "gemini-3.6-flash": (Decimal("0.30"), Decimal("2.50")),
+    "gemini-3.5-flash": (Decimal("0.30"), Decimal("2.50")),
+    "gemini-2.5-flash": (Decimal("0.30"), Decimal("2.50")),
+    "gemini-3.5-flash-lite": (Decimal("0.10"), Decimal("0.40")),
+    "gemini-2.5-flash-lite": (Decimal("0.10"), Decimal("0.40")),
     "gemini-2.5-pro": (Decimal("1.25"), Decimal("10.00")),
     "openrouter/auto": (Decimal("0.50"), Decimal("1.50")),
 }

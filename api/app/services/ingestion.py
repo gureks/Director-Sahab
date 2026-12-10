@@ -83,6 +83,8 @@ async def run_delta_proof_fact_check(
             use_google_search=False,
         )
     out = res["output"]
+    out["grounding_queries"] = res.get("grounding_queries", [])
+    out["grounding_sources"] = res.get("grounding_sources", [])
     if res.get("grounding_queries"):
         out["verification_notes"] = (
             f"{out.get('verification_notes', '')} [Grounded via Google Search: {', '.join(res['grounding_queries'][:3])}]"

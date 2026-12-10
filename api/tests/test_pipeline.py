@@ -155,23 +155,14 @@ async def test_transition_state_machine_and_zero_dollar_gate(
     )
     assert skip_resp.status_code == 400
 
-    # IDEA_INBOX -> SCRIPT_REVIEW
+    # IDEA_INBOX auto-skips SCRIPT_REVIEW -> VOICE_AUDITION because rev1 already exists
     r1 = await client.post(
         f"/api/v1/pipeline/jobs/{job.id}/transition",
         headers=auth_headers,
         json={"action": "approve"},
     )
     assert r1.status_code == 200
-    assert r1.json()["stage"] == "SCRIPT_REVIEW"
-
-    # SCRIPT_REVIEW -> VOICE_AUDITION
-    r2 = await client.post(
-        f"/api/v1/pipeline/jobs/{job.id}/transition",
-        headers=auth_headers,
-        json={"action": "approve"},
-    )
-    assert r2.status_code == 200
-    assert r2.json()["stage"] == "VOICE_AUDITION"
+    assert r1.json()["stage"] == "VOICE_AUDITION"
 
     # VOICE_AUDITION -> STORYBOARD_VISUALS with hook selection
     r3 = await client.post(

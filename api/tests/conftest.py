@@ -1,4 +1,11 @@
+import os
 from collections.abc import AsyncGenerator
+
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+os.environ.setdefault("JWT_SECRET", "test-only-jwt-secret-key-32-chars")
+os.environ.setdefault("ADMIN_EMAIL", "admin@directorsahab.dev")
+os.environ.setdefault("ADMIN_PASSWORD", "test-admin-password")
 
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient

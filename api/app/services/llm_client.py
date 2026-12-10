@@ -65,8 +65,16 @@ async def invoke_stateless_llm(
             raise
 
     usage = data.get("usageMetadata", {})
-    input_tokens = int(usage.get("promptTokenCount", 0))
-    output_tokens = int(usage.get("candidatesTokenCount", 0))
+    prompt_tokens = int(usage.get("promptTokenCount", 0))
+    tool_prompt_tokens = int(usage.get("toolUsePromptTokenCount", 0))
+    input_tokens = prompt_tokens + tool_prompt_tokens
+
+    cand_tokens = int(usage.get("candidatesTokenCount", 0))
+    thoughts_tokens = int(usage.get("thoughtsTokenCount", 0))
+    output_tokens = cand_tokens + thoughts_tokens
+    total_tokens = int(usage.get("totalTokenCount", 0))
+    if output_tokens == 0 and total_tokens > input_tokens:
+        output_tokens = total_tokens - input_tokens
 
     fx_rate = await get_usd_to_inr_rate()
     cost_usd = calculate_llm_cost_usd(chosen_model, input_tokens, output_tokens)
@@ -98,11 +106,22 @@ async def invoke_stateless_llm(
             cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
         parsed = json.loads(cleaned)
 
-    grounding_queries = (
-        candidates[0].get("groundingMetadata", {}).get("webSearchQueries", [])
-        if candidates
-        else []
-    )
+    grounding_meta = candidates[0].get("groundingMetadata", {}) if candidates else {}
+    grounding_queries = grounding_meta.get("webSearchQueries", [])
+    seen_uris: set[str] = set()
+    grounding_sources: list[dict[str, str]] = []
+    for chunk in grounding_meta.get("groundingChunks", []) or []:
+        web = chunk.get("web") if isinstance(chunk, dict) else None
+        if isinstance(web, dict) and web.get("uri"):
+            uri = str(web["uri"])
+            if uri not in seen_uris:
+                seen_uris.add(uri)
+                grounding_sources.append({
+                    "title": str(web.get("title") or uri),
+                    "uri": uri,
+                })
+            if len(grounding_sources) >= 8:
+                break
 
     return {
         "model_name": chosen_model,
@@ -112,5 +131,6 @@ async def invoke_stateless_llm(
         "cost_inr": str(cost_inr),
         "fx_rate_used": str(fx_rate),
         "grounding_queries": grounding_queries,
+        "grounding_sources": grounding_sources,
         "output": parsed,
     }
