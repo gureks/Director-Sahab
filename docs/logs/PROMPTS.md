@@ -89,3 +89,20 @@
   - Added `GET /api/v1/seeds/jobs/{job_id}` and `/jobs/[id]` Individual Job Detail View with live 7-stage pipeline stepper, 48h Delta-Proof card, 3-hook script generator, and feedback compiler.
   - Refactored `/outliers` into 3-level Progressive Disclosure UX (Grouped View -> Individual Creator View -> Right-Side Overlay Drawer for Individual Video).
 - **Decisions Triggered:** Progressive disclosure with right-side slide-over drawer for individual video analysis; `/jobs/[id]` detail page for fanned-out jobs.
+
+## P-006
+- **Date/Time (IST):** 2026-12-10 18:28 IST
+- **Phase / Type:** Phase 3 Initiation (`/swarm`) + LLM Model Env Config
+- **Prompt:**
+> UAT passed. Use gemini-3.5-flash instead of gemini-2.5-flash. Use 2.5 as a fallback. This should be configured via env file itself.
+> /swarm Execute Phase 3 per docs/plan/PHASE3.md and AGENTS.md.
+> Follow Stage 0 LOG → Stage 1 RESEARCH → Stage 2 PLAN → Stage 3 ASK first.
+> After Stage 3 approval, spawn 3 workers + 1 verifier with strict file boundaries...
+
+- **Outputs:**
+  - Configured `DEFAULT_LLM_MODEL=gemini-3.5-flash` + `FALLBACK_LLM_MODEL=gemini-2.5-flash` via env.
+  - `@audio-worker` (`de66bdc`): `VoiceStudioClient`, speed/phonetic overrides, `POST /transcribe` (`mode="accurate"`) + lazy `whisperx` aligner, 7/7 worker pytest passed.
+  - `@api-pipeline` (`661c990`): `pipeline.py` (transitions, Zero-Dollar Gate, `v1`/`v2` rollback, bulk transitions, asset download, SSE) + `memory_service.py`, 18/18 api pytest passed.
+  - `@ui-views` (`175ebaf`): `/pipeline` Kanban, Tabular, 4-way Framer Motion Swipe Deck, and `AssetActions`, 12/12 vitest passed + `next build` clean.
+  - `@verifier`: Playwright desktop (`1280x800`) + mobile (`390x844`) verified with 0 console/page/5xx errors.
+- **Decisions Triggered:** `DEC-008`, `DEC-009`, `DEC-010`.

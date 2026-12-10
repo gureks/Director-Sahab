@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001"
     ALLOWED_HOSTS: str = "*"
 
-    DEFAULT_LLM_MODEL: str = "gemini-2.5-flash"
+    DEFAULT_LLM_MODEL: str = "gemini-3.5-flash"
+    FALLBACK_LLM_MODEL: str = "gemini-2.5-flash"
     USD_TO_INR_RATE: float = 92.69
     HEYGEN_COST_PER_MIN_USD: float = 1.00
     GEMINI_API_KEY: str = ""

@@ -42,3 +42,18 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
 - **Date:** 2026-12-10
 - **Phase:** Phase 2
 - **Decision:** Strictly read `CORS_ORIGINS`, `ALLOWED_HOSTS`, `WEB_PORT`, `API_PORT`, and `DOMAIN_NAME` from environment variables (no hardcoded prod hosts/ports). Add `trend_items` and `outlier_analyses` tables (`0002_trend_and_outlier_tables.py`) to persist scraped/analyzed metrics, scores, shortlist status, and drop reasons.
+
+## DEC-008: VoiceStudio Synthesis & Audio Format
+- **Date:** 2026-12-10
+- **Phase:** Phase 3
+- **Decision:** Use real `VOICESTUDIO_BASE_URL` HTTP client for `.wav` synthesis in `@audio-worker` with mocked HTTP in `pytest`.
+
+## DEC-009: WhisperX / VoiceStudio Alignment Strategy
+- **Date:** 2026-12-10
+- **Phase:** Phase 3
+- **Decision:** Check VoiceStudio's OpenAPI for bundled STT/alignment; fall back to lazy-imported `whisperx` (`compute_type="int8"`) in `worker/audio/aligner.py` with full mock coverage in `worker/tests/test_audio.py`.
+
+## DEC-010: Multi-View Gate Dashboard Route
+- **Date:** 2026-12-10
+- **Phase:** Phase 3
+- **Decision:** Serve the Multi-View Gate Dashboard at `/pipeline` (`web/src/app/(dashboard)/pipeline/page.tsx`) with `?view=kanban|table|swipe` and hover submenus in `SidebarNav.tsx`.

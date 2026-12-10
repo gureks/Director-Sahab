@@ -32,7 +32,6 @@ async def invoke_stateless_llm(
     if not settings.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not configured")
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent"
     generation_config: dict[str, Any] = {"temperature": 0.2}
     if response_schema is not None and not use_google_search:
         generation_config["responseMimeType"] = "application/json"
@@ -45,14 +44,25 @@ async def invoke_stateless_llm(
     if use_google_search:
         payload["tools"] = [{"google_search": {}}]
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
-        resp = await client.post(
-            url,
-            params={"key": settings.GEMINI_API_KEY},
-            json=payload,
-        )
-        resp.raise_for_status()
-        data = resp.json()
+    async def _call_model(target_model: str) -> dict[str, Any]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent"
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(
+                url,
+                params={"key": settings.GEMINI_API_KEY},
+                json=payload,
+            )
+            resp.raise_for_status()
+            return resp.json()
+
+    try:
+        data = await _call_model(chosen_model)
+    except httpx.HTTPError:
+        if chosen_model != settings.FALLBACK_LLM_MODEL and settings.FALLBACK_LLM_MODEL:
+            chosen_model = settings.FALLBACK_LLM_MODEL
+            data = await _call_model(chosen_model)
+        else:
+            raise
 
     usage = data.get("usageMetadata", {})
     input_tokens = int(usage.get("promptTokenCount", 0))

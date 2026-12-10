@@ -10,6 +10,7 @@ from app.models.tables import TokenUsageLog
 
 # Pricing per 1M tokens in USD
 MODEL_RATES_USD_PER_1M: dict[str, tuple[Decimal, Decimal]] = {
+    "gemini-3.5-flash": (Decimal("0.15"), Decimal("0.60")),
     "gemini-2.5-flash": (Decimal("0.15"), Decimal("0.60")),
     "gemini-2.5-pro": (Decimal("1.25"), Decimal("10.00")),
     "openrouter/auto": (Decimal("0.50"), Decimal("1.50")),

@@ -20,7 +20,8 @@ services:
       HEYGEN_API_KEY: ${HEYGEN_API_KEY:-}
       USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
       HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
-      DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-2.5-flash}
+      DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-3.5-flash}
+      FALLBACK_LLM_MODEL: ${FALLBACK_LLM_MODEL:-gemini-2.5-flash}
       DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
       CORS_ORIGINS: ${CORS_ORIGINS}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-*}
@@ -47,6 +48,8 @@ services:
       HEYGEN_API_KEY: ${HEYGEN_API_KEY:-}
       USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
       HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
+      DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-3.5-flash}
+      FALLBACK_LLM_MODEL: ${FALLBACK_LLM_MODEL:-gemini-2.5-flash}
       SCRATCH_DIR: /data/tmp
     volumes:
       - scratch_tmp:/data/tmp

@@ -35,3 +35,43 @@ Every library or architectural choice evaluated during Stage 1 Research is score
 | ARQ + Redis 7 ✅ | 5 | 5 | 5 | 5 | 20 | Specced in `ARCHITECTURE.md`; native `asyncio`, lightweight, ideal for long-running VoiceStudio/WhisperX/FFmpeg jobs. |
 | Celery + Redis | 3 | 4 | 3 | 4 | 14 | Heavier footprint, sync-first worker model requires extra async bridging. |
 | FastAPI `BackgroundTasks` | 1 | 2 | 5 | 1 | 9 | In-process only; lost on container restart and cannot scale to separate `worker` container. |
+
+---
+
+## Phase 2: RSS/Atom & Web Article Content Extraction
+
+| Alternative | Fit | Perf | DX | Phase Fit | Total | Notes |
+|---|---|---|---|---|---|---|
+| `feedparser` + `httpx` + `trafilatura` ✅ | 5 | 5 | 5 | 5 | 20 | `feedparser` handles RSS/Atom/RDF; `httpx` handles JSON APIs (HN, Reddit, GitHub, webhooks); `trafilatura` extracts clean main article text & metadata from URLs without browser overhead. |
+| `playwright` for all web extraction | 3 | 2 | 3 | 4 | 12 | Too heavy for routine RSS/article text; reserved for Phase 4 live DOM visual captures. |
+| `beautifulsoup4` + custom regex | 3 | 5 | 3 | 3 | 11 | Requires per-site boilerplate stripping; lower extraction accuracy than `trafilatura`. |
+
+---
+
+## Phase 2: Social Video / Creator Outlier Extraction
+
+| Alternative | Fit | Perf | DX | Phase Fit | Total | Notes |
+|---|---|---|---|---|---|---|
+| `yt-dlp` (Python API `YoutubeDL`) ✅ | 5 | 4 | 5 | 5 | 19 | Specced in `ARCHITECTURE.md`; supports YouTube Shorts, Instagram Reels, X, and flat-playlist view-count extraction for `>= 3x` median outlier detection. |
+| Official YouTube Data API + Meta Graph API only | 2 | 5 | 3 | 2 | 12 | Cannot analyze arbitrary third-party creator profiles on Instagram/X without OAuth/review; fails Direct Link Remix for external URLs. |
+| Apify / Paid Scraper SaaS | 3 | 4 | 4 | 2 | 13 | Adds recurring external SaaS cost, violating Zero-Dollar local-first design. |
+
+---
+
+## Phase 3: 4-Directional Swipe Triage Deck (Web & Mobile)
+
+| Alternative | Fit | Perf | DX | Phase Fit | Total | Notes |
+|---|---|---|---|---|---|---|
+| `framer-motion` (`drag`, `useMotionValue`, `AnimatePresence`) ✅ | 5 | 5 | 5 | 5 | 20 | Specced in `INIT_PROMPT.md`; GPU-accelerated Pointer Events drag, velocity thresholds, spring snap-back, and clean directional exit animations. |
+| Raw Pointer Events + CSS transforms | 4 | 5 | 2 | 4 | 15 | High boilerplate for spring physics, multi-card stacking, and exit animations. |
+| `react-tinder-card` | 2 | 4 | 4 | 2 | 12 | Opinionated wrapper, poor React 19 / Next.js 15 maintenance, lacks Up/Down drawer hooks. |
+
+---
+
+## Phase 3: Millisecond Word/Sentence Alignment
+
+| Alternative | Fit | Perf | DX | Phase Fit | Total | Notes |
+|---|---|---|---|---|---|---|
+| `whisperx` (wav2vec2 forced alignment) ✅ | 5 | 4 | 5 | 5 | 19 | Specced in `SPEC.md`/`ARCHITECTURE.md`; phoneme-level forced alignment yields exact `start_ms` / `end_ms` per spoken sentence for Phase 4 timeline sync. |
+| `faster-whisper` word timestamps alone | 3 | 5 | 4 | 3 | 15 | Cross-attention timestamps drift by 150-400ms compared to wav2vec2 forced alignment. |
+| External cloud STT (Deepgram/AssemblyAI) | 3 | 4 | 4 | 2 | 13 | Adds per-minute external API cost, violating Zero-Dollar local-first design. |
