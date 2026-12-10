@@ -40,6 +40,13 @@ class Settings(BaseSettings):
     WORKER_RETRY_ATTEMPTS: int = 3
     WORKER_TIMEOUT_SECS: int = 300
 
+    UNSPLASH_ACCESS_KEY: str = ""
+    OPENVERSE_API_TOKEN: str = ""
+    HEYGEN_API_KEY: str = ""
+    HEYGEN_API_URL: str = "https://api.heygen.com/v3/videos"
+    HEYGEN_COST_PER_SEC_USD: float = 0.01
+    HIGGSFIELD_API_KEY: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         origins = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]

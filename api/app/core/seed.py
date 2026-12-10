@@ -12,7 +12,11 @@ from app.services.persona_extractor import parse_persona_markdown
 
 def _load_example_persona(filename: str) -> dict:
     """Load and parse a persona markdown file from docs/examples if available."""
-    for base in (Path("/app/docs/examples"), Path(__file__).resolve().parents[3] / "docs" / "examples"):
+    for base in (
+        Path(__file__).resolve().parent / "example_personas",
+        Path("/app/docs/examples"),
+        Path(__file__).resolve().parents[3] / "docs" / "examples",
+    ):
         target = base / filename
         if target.is_file():
             return parse_persona_markdown(target.read_text(encoding="utf-8")).get("persona_profile", {})

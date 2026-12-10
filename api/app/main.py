@@ -8,7 +8,7 @@ from app.api.v1 import auth, connectors, creators, feedback, ledger, outliers, s
 from app.core.config import settings
 from app.core.db import async_session_factory
 from app.core.seed import seed_initial_data
-from app.routers import pipeline
+from app.routers import heygen, pipeline, segments, styles
 
 
 @asynccontextmanager
@@ -45,4 +45,7 @@ api_v1.include_router(outliers.router)
 api_v1.include_router(scripts.router)
 api_v1.include_router(feedback.router)
 api_v1.include_router(pipeline.router)
+api_v1.include_router(styles.router)
+api_v1.include_router(segments.router)
+api_v1.include_router(heygen.router)
 app.include_router(api_v1)

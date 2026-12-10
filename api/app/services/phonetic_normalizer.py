@@ -41,8 +41,9 @@ def normalize_tts_script(text: str, phonetic_dict: dict[str, str] | None = None)
 
     result = text.strip()
 
-    # Strip markdown formatting artifacts
-    result = re.sub(r"[*_`#]+", "", result)
+    # Strip markdown formatting artifacts without breaking snake_case tokens
+    result = re.sub(r"[*`#]+", "", result)
+    result = re.sub(r"(?<!\w)_+|_+(?!\w)", "", result)
     result = result.replace("—", ", ").replace("–", ", ").replace("--", ", ")
 
     # Track creator-defined tokens (case-insensitive) so defaults don't overwrite them
