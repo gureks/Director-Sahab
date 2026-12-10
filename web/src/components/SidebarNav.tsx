@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  Bell,
   ChevronRight,
   Clapperboard,
   Coins,
@@ -19,6 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { NotificationsProvider, useNotifications } from "@/components/NotificationsProvider";
 
 export interface NavSubItem {
   label: string;
@@ -126,8 +128,17 @@ interface SidebarNavProps {
   children: React.ReactNode;
 }
 
-export function SidebarNav({ totalCostInr, userEmail, signOutAction, children }: SidebarNavProps) {
+export function SidebarNav(props: SidebarNavProps) {
+  return (
+    <NotificationsProvider>
+      <SidebarNavInner {...props} />
+    </NotificationsProvider>
+  );
+}
+
+function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: SidebarNavProps) {
   const pathname = usePathname();
+  const notifs = useNotifications();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
 
@@ -273,6 +284,23 @@ export function SidebarNav({ totalCostInr, userEmail, signOutAction, children }:
           </div>
 
           <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="relative"
+              aria-label="Open notifications"
+              onClick={() => {
+                notifs?.setDrawerOpen(true);
+                notifs?.clearUnread();
+              }}
+            >
+              <Bell className="h-4 w-4" />
+              {(notifs?.unreadCount ?? 0) > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                  {notifs?.unreadCount}
+                </span>
+              )}
+            </Button>
             <Link href="/ledger">
               <Badge variant="secondary" className="gap-1 px-3 py-1 font-mono text-xs">
                 <span>₹{Number(totalCostInr || 0).toFixed(2)}</span>

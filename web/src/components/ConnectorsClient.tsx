@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { Plus, RefreshCw, Trash2, ArrowUpRight } from "lucide-react";
+import { Plus, RefreshCw, Trash2, Sparkles } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { InlineRemixModal } from "@/components/InlineRemixModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,6 +68,7 @@ export function ConnectorsClient({
   const [type, setType] = useState("rss");
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [remixTarget, setRemixTarget] = useState<{ url: string; title: string } | null>(null);
 
   const refreshDashboard = async () => {
     const dash = await apiFetch<TrendDashboardData>("/api/v1/connectors/items", accessToken);
@@ -315,11 +316,13 @@ export function ConnectorsClient({
                       {item.metrics?.age_hours != null && <div>Age: {item.metrics.age_hours}h</div>}
                     </td>
                     <td className="py-2.5">
-                      <Link href={`/intake?url=${encodeURIComponent(item.url)}&title=${encodeURIComponent(item.title)}`}>
-                        <Button size="sm" variant="outline">
-                          Remix <ArrowUpRight className="ml-1 h-3 w-3" />
-                        </Button>
-                      </Link>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setRemixTarget({ url: item.url, title: item.title })}
+                      >
+                        Remix <Sparkles className="ml-1 h-3 w-3" />
+                      </Button>
                     </td>
                   </tr>
                 ))
@@ -328,6 +331,15 @@ export function ConnectorsClient({
           </table>
         </CardContent>
       </Card>
+
+      <InlineRemixModal
+        open={!!remixTarget}
+        onClose={() => setRemixTarget(null)}
+        accessToken={accessToken}
+        sourceType="trend_radar"
+        defaultUrl={remixTarget?.url || ""}
+        defaultTitle={remixTarget?.title || ""}
+      />
     </div>
   );
 }

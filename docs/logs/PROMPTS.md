@@ -106,3 +106,23 @@
   - `@ui-views` (`175ebaf`): `/pipeline` Kanban, Tabular, 4-way Framer Motion Swipe Deck, and `AssetActions`, 12/12 vitest passed + `next build` clean.
   - `@verifier`: Playwright desktop (`1280x800`) + mobile (`390x844`) verified with 0 console/page/5xx errors.
 - **Decisions Triggered:** `DEC-008`, `DEC-009`, `DEC-010`.
+
+## P-007
+- **Date/Time (IST):** 2026-12-10 19:04 IST
+- **Phase / Type:** Phase 3 UAT Feedback & Workflow Automation Upgrade
+- **Prompt:**
+> 1. Analyze currently returns 400 on instagram channel links. How to resolve that?
+> 2. Analyze is able to extract youtube channels, but is showing 0 shorts found, and starts extracting full length videos instead? Our focus is completely on shorts. Also, how are we analyzing the short, just by view metrics or by semantic analysis? If by semantic analysis, are we downloading the video? if yes why not just embe it in the sidebar and make it playable there. For future plans, can we assess the top comments as well? If we are not currently doing this, then add it to backlogs for later phase developments.
+> 3. Seed jobs API sems to be working as expected. The individual job detail view also seems accurate. 3 hook script generation also works as expected. Hope that it takes account for the user persona and tone defined.
+> 4. Individual jobs page doesn't have any approve hook scripts button, or edit job details button.
+> 5. Once idea generation starts, it should directly across all steps one by one in the background to voice audition. Where the user can listen to all generated hooks and approve any particular one, along with the complete script. When any one hook is approved, it automatically marks the status in every step, and moves to next step. HITL Gate should only be there for after Voice step, where hooks are approved.
+> 6. The factchecking and fanning out in idea intake should run automatically in the background. Irrespective of where the idea remix was triggered from. It'd be better if instead of redirecting to idea intake page from creator or trend boards, the remix could be fanned directly from there itself with user inputs in form of cursor modal popping out right over the button.
+> 7. There should be a notifications drawer or realtime toast updates with success or error messages for any of the background tasks when a status is updated for any of the jobs.
+> 8. Kanban and tabular view work as expected, apart from the feedbacks shared above. Swipe deck will be tested once above feedbacks are incorporated. Swipe deck should show what the user is to approve or reject within the card itself, in a collapsible or embed manner.
+
+- **Outputs:**
+  - Fixed YouTube Shorts-only extraction (`_type == "playlist"` tab check + `duration <= 90`/`/shorts/` filter, `embed_url` returned) & added `YTDLP_COOKIES_FILE` support for Instagram (`outliers.py`, `config.py`).
+  - Added `auto_pipeline.py` background runner (`IDEA_INBOX` -> `SCRIPT_REVIEW` -> VoiceStudio 3-hook `.wav` synthesis -> `VOICE_AUDITION`) + `/api/v1/pipeline/notifications/stream` SSE + `PATCH /jobs/{id}` & `POST /jobs/{id}/approve-hook`.
+  - Added `/api/events` SSE proxy, `NotificationsProvider` (realtime toasts + Bell drawer), `InlineRemixModal` on `/connectors` & `/outliers`, playable Shorts `<iframe>` in Outliers drawer, Edit/Approve Hook buttons on `/jobs/[id]`, and collapsible in-card Hook/Script preview in `SwipeDeck`.
+  - Added `docs/plan/BACKLOG.md` (`BL-001` Top Comments Mining, `BL-002` IG Cookie Vault).
+- **Decisions Triggered:** HITL gate positioned at Voice Audition (`approve-hook`); inline background remix modals without page redirects.

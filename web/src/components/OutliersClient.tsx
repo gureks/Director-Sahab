@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Search, TrendingUp, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Search, Sparkles, TrendingUp, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { InlineRemixModal } from "@/components/InlineRemixModal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +14,7 @@ export interface OutlierVideo {
   video_id: string;
   title: string;
   url: string;
+  embed_url?: string | null;
   views: number;
   multiplier: number;
   duration_sec: number;
@@ -52,6 +53,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
   const [running, setRunning] = useState(false);
   const [liveStage, setLiveStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [remixTarget, setRemixTarget] = useState<{ url: string; title: string } | null>(null);
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -269,6 +271,18 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                 </Button>
               </div>
 
+              {selectedVideo.embed_url && (
+                <div className="overflow-hidden rounded-lg border border-border bg-black aspect-[9/16] max-h-[340px] mx-auto">
+                  <iframe
+                    src={selectedVideo.embed_url}
+                    title={selectedVideo.title}
+                    className="h-full w-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2">
                 <Badge variant="outline">{selectedVideo.views.toLocaleString()} views</Badge>
                 <Badge variant="secondary">{selectedVideo.multiplier}x median</Badge>
@@ -295,22 +309,30 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
             </div>
 
             <div className="pt-6 space-y-2 border-t border-border">
-              <Link
-                href={`/intake?url=${encodeURIComponent(selectedVideo.url)}&title=${encodeURIComponent(selectedVideo.title)}`}
+              <Button
+                className="w-full"
+                onClick={() => setRemixTarget({ url: selectedVideo.url, title: selectedVideo.title })}
               >
-                <Button className="w-full">
-                  Remix in Idea Intake <ArrowUpRight className="ml-1.5 h-4 w-4" />
-                </Button>
-              </Link>
+                Inline Background Remix <Sparkles className="ml-1.5 h-4 w-4" />
+              </Button>
               <a href={selectedVideo.url} target="_blank" rel="noreferrer" className="block">
                 <Button variant="outline" className="w-full">
-                  Open Original Video
+                  Open Original Short
                 </Button>
               </a>
             </div>
           </aside>
         </div>
       )}
+
+      <InlineRemixModal
+        open={!!remixTarget}
+        onClose={() => setRemixTarget(null)}
+        accessToken={accessToken}
+        sourceType="creator_audit"
+        defaultUrl={remixTarget?.url || ""}
+        defaultTitle={remixTarget?.title || ""}
+      />
     </div>
   );
 }

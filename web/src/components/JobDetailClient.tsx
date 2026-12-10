@@ -2,17 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Lock, MessageSquarePlus, Sparkles } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { ArrowLeft, Check, CheckCircle2, Edit3, Lock, MessageSquarePlus, Sparkles } from "lucide-react";
+import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { useNotifications } from "@/components/NotificationsProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
 const PIPELINE_STAGES = [
   { key: "IDEA_INBOX", label: "Idea Inbox" },
   { key: "SCRIPT_REVIEW", label: "Script & Hook Review" },
-  { key: "VOICE_AUDITION", label: "Voice Audition" },
+  { key: "VOICE_AUDITION", label: "Voice Audition (HITL)" },
   { key: "STORYBOARD_VISUALS", label: "Storyboard & Visuals" },
   { key: "AVATAR_RENDERING", label: "Avatar Rendering (Paid Gate)" },
   { key: "READY_TO_PUBLISH", label: "Ready to Publish" },
@@ -26,6 +29,9 @@ export interface JobDetailData {
     topic_title: string;
     stage: string;
     active_revision: number;
+    selected_hook_index?: number | null;
+    speech_rate_override?: number | null;
+    artifacts?: { hooks_audio?: string[]; body_audio_key?: string };
   };
   topic_seed: {
     id: string;
@@ -38,7 +44,7 @@ export interface JobDetailData {
   revisions: Array<{
     id: string;
     revision_number: number;
-    hooks: Array<{ display_text: string; phonetic_text: string }>;
+    hooks: Array<{ display_text: string; phonetic_text: string; audio_key?: string | null }>;
     body_display_text: string;
     body_phonetic_text: string;
   }>;
@@ -58,8 +64,14 @@ export function JobDetailClient({
   initialDetail: JobDetailData;
   accessToken: string;
 }) {
+  const notifs = useNotifications();
   const [detail, setDetail] = useState<JobDetailData>(initialDetail);
   const [generating, setGenerating] = useState(false);
+  const [approvingHook, setApprovingHook] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(initialDetail.job.topic_title);
+  const [editRate, setEditRate] = useState(String(initialDetail.job.speech_rate_override ?? "1.15"));
+  const [savingEdit, setSavingEdit] = useState(false);
   const [feedbackText, setFeedbackText] = useState("");
   const [submittingFb, setSubmittingFb] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,10 +89,66 @@ export function JobDetailClient({
     try {
       await apiFetch(`/api/v1/jobs/${detail.job.id}/generate-script`, accessToken, { method: "POST" });
       await refreshDetail();
+      notifs?.pushNotification({
+        level: "success",
+        title: "Script Generated",
+        message: "3 hook variants + body script created.",
+        job_id: detail.job.id,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Script generation failed");
     } finally {
       setGenerating(false);
+    }
+  };
+
+  const handleApproveHook = async (hookIndex: number) => {
+    setApprovingHook(hookIndex);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/seeds/jobs/${detail.job.id}/approve-hook`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({ hook_index: hookIndex }),
+      });
+      await refreshDetail();
+      notifs?.pushNotification({
+        level: "success",
+        title: `Hook ${hookIndex} Approved`,
+        message: "Job moved to Storyboard & Visuals.",
+        job_id: detail.job.id,
+        stage: "STORYBOARD_VISUALS",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Hook approval failed");
+    } finally {
+      setApprovingHook(null);
+    }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEdit(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/seeds/jobs/${detail.job.id}`, accessToken, {
+        method: "PATCH",
+        body: JSON.stringify({
+          topic_title: editTitle.trim(),
+          speech_rate_override: Number(editRate),
+        }),
+      });
+      await refreshDetail();
+      setEditing(false);
+      notifs?.pushNotification({
+        level: "success",
+        title: "Job Updated",
+        message: "Topic title and speech rate saved.",
+        job_id: detail.job.id,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update job");
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -107,21 +175,66 @@ export function JobDetailClient({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
-          <Link href="/intake" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back to Idea Intake
+          <Link href="/pipeline" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back to Gate Dashboard
           </Link>
           <h1 className="text-2xl font-bold tracking-tight">{detail.job.topic_title}</h1>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary">{detail.job.creator_handle}</Badge>
             <Badge variant="default">{detail.job.stage}</Badge>
             <Badge variant="outline">Rev {detail.job.active_revision}</Badge>
+            {detail.job.selected_hook_index && (
+              <Badge variant="outline">Selected Hook #{detail.job.selected_hook_index}</Badge>
+            )}
           </div>
         </div>
-        <Button onClick={handleGenerateScript} disabled={generating}>
-          <Sparkles className="mr-2 h-4 w-4" />
-          {generating ? "Generating 3 Hooks..." : "Generate 3-Hook Script"}
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setEditing((v) => !v)}>
+            <Edit3 className="mr-2 h-4 w-4" />
+            Edit Job Details
+          </Button>
+          <Button onClick={handleGenerateScript} disabled={generating}>
+            <Sparkles className="mr-2 h-4 w-4" />
+            {generating ? "Generating 3 Hooks..." : "Generate 3-Hook Script"}
+          </Button>
+        </div>
       </div>
+
+      {editing && (
+        <Card className="border-primary/50">
+          <CardHeader>
+            <CardTitle className="text-base">Edit Job Details</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSaveEdit} className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit_title">Topic Title</Label>
+                <Input id="edit_title" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit_rate">Speech Rate Override (0.70x - 2.00x)</Label>
+                <Input
+                  id="edit_rate"
+                  type="number"
+                  step="0.05"
+                  min="0.7"
+                  max="2.0"
+                  value={editRate}
+                  onChange={(e) => setEditRate(e.target.value)}
+                />
+              </div>
+              <div className="sm:col-span-2 flex justify-end gap-2">
+                <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingEdit}>
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Live Stage Pipeline */}
       <Card>
@@ -146,7 +259,9 @@ export function JobDetailClient({
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span>{idx + 1}. {stage.label}</span>
+                    <span>
+                      {idx + 1}. {stage.label}
+                    </span>
                     {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />}
                     {isPaidGate && <Lock className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
                   </div>
@@ -181,10 +296,12 @@ export function JobDetailClient({
         </CardContent>
       </Card>
 
-      {/* Script Revisions */}
+      {/* Script Revisions + Voice Audition + Approve Hook */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">Script & 3-Second Hooks ({detail.revisions.length} revisions)</CardTitle>
+          <CardTitle className="text-base">
+            Script & 3-Second Hooks ({detail.revisions.length} revisions)
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {detail.revisions.length === 0 ? (
@@ -195,14 +312,41 @@ export function JobDetailClient({
             detail.revisions.map((rev) => (
               <div key={rev.id} className="space-y-3 rounded-lg border border-border p-4">
                 <Badge variant="outline">Revision {rev.revision_number}</Badge>
-                <div className="grid gap-2 md:grid-cols-3">
-                  {rev.hooks.map((h, i) => (
-                    <div key={i} className="rounded-md bg-muted/50 p-3 text-xs space-y-1">
-                      <p className="font-semibold">Hook {i + 1}</p>
-                      <p>{h.display_text}</p>
-                      <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
-                    </div>
-                  ))}
+                <div className="grid gap-3 md:grid-cols-3">
+                  {rev.hooks.map((h, i) => {
+                    const hookNum = i + 1;
+                    const isSelected = detail.job.selected_hook_index === hookNum;
+                    return (
+                      <div
+                        key={i}
+                        className={`flex flex-col justify-between rounded-md border p-3 text-xs space-y-2 ${
+                          isSelected ? "border-emerald-500 bg-emerald-500/5" : "border-border bg-muted/40"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <p className="font-semibold">Hook {hookNum}</p>
+                          <p>{h.display_text}</p>
+                          <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
+                          {h.audio_key && (
+                            <audio
+                              controls
+                              className="mt-2 h-8 w-full"
+                              src={`${getApiBaseUrl()}/api/v1/pipeline/assets/${h.audio_key}/download`}
+                            />
+                          )}
+                        </div>
+                        <Button
+                          size="sm"
+                          variant={isSelected ? "secondary" : "default"}
+                          disabled={approvingHook === hookNum}
+                          onClick={() => handleApproveHook(hookNum)}
+                        >
+                          <Check className="mr-1.5 h-3.5 w-3.5" />
+                          {isSelected ? `Hook ${hookNum} Approved` : `Approve Hook ${hookNum}`}
+                        </Button>
+                      </div>
+                    );
+                  })}
                 </div>
                 <div className="space-y-1 text-xs">
                   <p className="font-semibold">Body Script</p>

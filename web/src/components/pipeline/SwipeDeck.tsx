@@ -194,7 +194,7 @@ export function SwipeDeck({
       </div>
 
       {/* Card Stack */}
-      <div className="relative h-[340px] w-full">
+      <div className="relative min-h-[360px] w-full">
         <AnimatePresence mode="popLayout">
           <motion.div
             key={topJob.id}
@@ -237,10 +237,19 @@ export function SwipeDeck({
                 </div>
               )}
 
-              {previewHook && (
-                <p className="line-clamp-3 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
-                  &ldquo;{previewHook}&rdquo;
-                </p>
+              {firstRevision && (
+                <details className="rounded-lg border border-border bg-muted/50 p-3 text-xs">
+                  <summary className="cursor-pointer font-semibold text-foreground">
+                    Inspect {firstRevision.hooks?.length || 0} Hooks & Script (Rev {firstRevision.revision_number})
+                  </summary>
+                  <div className="mt-2 max-h-36 space-y-1.5 overflow-y-auto text-muted-foreground">
+                    {(firstRevision.hooks || []).slice(0, 3).map((h, i) => (
+                      <p key={i} className="rounded bg-background/70 p-1.5">
+                        <strong className="text-foreground">Hook {i + 1}:</strong> {h.display_text}
+                      </p>
+                    ))}
+                  </div>
+                </details>
               )}
             </div>
 
