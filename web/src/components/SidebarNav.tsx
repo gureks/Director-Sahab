@@ -12,6 +12,7 @@ import {
   Menu,
   Rss,
   Sparkles,
+  TrendingUp,
   Users,
   X,
 } from "lucide-react";
@@ -70,6 +71,16 @@ export const NAV_CATEGORIES: NavCategory[] = [
           { label: "Scraped & Scored", href: "/connectors#scraped" },
         ],
       },
+      {
+        label: "Creator Outliers",
+        href: "/outliers",
+        icon: TrendingUp,
+        subItems: [
+          { label: "Grouped View", href: "/outliers#grouped" },
+          { label: "Creator View", href: "/outliers#creator" },
+          { label: "Video Breakdown", href: "/outliers#video" },
+        ],
+      },
     ],
   },
   {
@@ -79,8 +90,6 @@ export const NAV_CATEGORIES: NavCategory[] = [
         label: "Idea Intake",
         href: "/intake",
         icon: Sparkles,
-        badge: "P2",
-        disabled: true,
       },
       {
         label: "Gate Dashboard",

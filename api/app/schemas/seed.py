@@ -1,0 +1,67 @@
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+SourceType = Literal["trend_radar", "creator_audit", "direct_remix"]
+
+
+class SeedIngestRequest(BaseModel):
+    source_type: SourceType = "direct_remix"
+    url: str | None = None
+    title: str | None = None
+    raw_text: str | None = None
+    creator_ids: list[uuid.UUID] = Field(..., min_length=1)
+
+
+class ProductionJobOut(BaseModel):
+    id: uuid.UUID
+    workspace_id: uuid.UUID
+    topic_seed_id: uuid.UUID
+    creator_id: uuid.UUID
+    creator_handle: str | None = None
+    topic_title: str | None = None
+    stage: str
+    active_revision: int
+    selected_hook_index: int | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class TopicSeedOut(BaseModel):
+    id: uuid.UUID
+    source_type: str
+    source_url: str | None
+    title: str
+    extracted_facts: dict
+    delta_proof: dict
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SeedIngestResponse(BaseModel):
+    topic_seed: TopicSeedOut
+    jobs: list[ProductionJobOut]
+
+
+class OutlierAnalyzeRequest(BaseModel):
+    creator_profile_url: str = Field(..., min_length=6)
+    sample_size: int = Field(default=20, ge=5, le=20)
+
+
+class OutlierAnalysisOut(BaseModel):
+    id: uuid.UUID
+    creator_profile_url: str
+    creator_handle: str
+    sample_size: int
+    median_views: int
+    threshold_views: int
+    videos: list[dict]
+    shortlisted_count: int
+    dropped_count: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
