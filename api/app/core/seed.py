@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import hash_password
-from app.models.tables import Creator, User, Workspace, WorkspaceMember
+from app.models.tables import Creator, FeedConnector, User, Workspace, WorkspaceMember
 
 
 async def seed_initial_data(db: AsyncSession) -> None:
@@ -70,5 +70,39 @@ async def seed_initial_data(db: AsyncSession) -> None:
             ),
         ]
         db.add_all(starter_creators)
+
+    conn_stmt = select(FeedConnector).where(FeedConnector.workspace_id == workspace.id).limit(1)
+    existing_conn = (await db.execute(conn_stmt)).scalar_one_or_none()
+    if existing_conn is None:
+        starter_connectors = [
+            FeedConnector(
+                workspace_id=workspace.id,
+                name="Hacker News Top Stories",
+                connector_type="hacker_news",
+                endpoint_url="https://hacker-news.firebaseio.com/v0/topstories.json",
+                config={"limit": 15, "keywords": ["ai", "llm", "gpu", "agent", "open source", "python"]},
+                is_active=True,
+                poll_interval_mins=60,
+            ),
+            FeedConnector(
+                workspace_id=workspace.id,
+                name="GitHub Trending AI Repos",
+                connector_type="github_trending",
+                endpoint_url="https://api.github.com/search/repositories?q=topic:ai+sort:stars&order=desc&per_page=10",
+                config={"limit": 10},
+                is_active=True,
+                poll_interval_mins=120,
+            ),
+            FeedConnector(
+                workspace_id=workspace.id,
+                name="HuggingFace Blog RSS",
+                connector_type="rss",
+                endpoint_url="https://huggingface.co/blog/feed.xml",
+                config={"limit": 10},
+                is_active=True,
+                poll_interval_mins=180,
+            ),
+        ]
+        db.add_all(starter_connectors)
 
     await db.commit()

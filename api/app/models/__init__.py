@@ -3,6 +3,7 @@ from app.models.tables import (
     Creator,
     FeedbackEvent,
     FeedConnector,
+    OutlierAnalysis,
     ProductionJob,
     PublishSchedule,
     ScriptRevision,
@@ -10,6 +11,7 @@ from app.models.tables import (
     TimelineSegment,
     TokenUsageLog,
     TopicSeed,
+    TrendItem,
     User,
     Workspace,
     WorkspaceMember,
@@ -30,4 +32,6 @@ __all__ = [
     "FeedbackEvent",
     "TokenUsageLog",
     "PublishSchedule",
+    "TrendItem",
+    "OutlierAnalysis",
 ]

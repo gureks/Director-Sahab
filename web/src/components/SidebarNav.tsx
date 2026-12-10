@@ -65,8 +65,10 @@ export const NAV_CATEGORIES: NavCategory[] = [
         label: "Trend Connectors",
         href: "/connectors",
         icon: Rss,
-        badge: "P2",
-        disabled: true,
+        subItems: [
+          { label: "Feed Sources", href: "/connectors#sources" },
+          { label: "Scraped & Scored", href: "/connectors#scraped" },
+        ],
       },
     ],
   },

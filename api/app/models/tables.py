@@ -277,3 +277,46 @@ class PublishSchedule(Base):
     published_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     metrics: Mapped[dict | None] = mapped_column(JSONVariant, nullable=True, default=dict)
     status: Mapped[str] = mapped_column(Text, nullable=False, default="scheduled")
+
+
+class TrendItem(Base):
+    __tablename__ = "trend_items"
+    __table_args__ = (
+        CheckConstraint("status IN ('shortlisted', 'dropped', 'promoted')", name="ck_trend_items_status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    connector_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("feed_connectors.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(Text, nullable=False)
+    url: Mapped[str] = mapped_column(Text, nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(Text, nullable=False, default="shortlisted")
+    drop_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metrics: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class OutlierAnalysis(Base):
+    __tablename__ = "outlier_analyses"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    creator_profile_url: Mapped[str] = mapped_column(Text, nullable=False)
+    creator_handle: Mapped[str] = mapped_column(Text, nullable=False)
+    sample_size: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    median_views: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    threshold_views: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    videos: Mapped[list] = mapped_column(JSONVariant, nullable=False, default=list)
+    shortlisted_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    dropped_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
