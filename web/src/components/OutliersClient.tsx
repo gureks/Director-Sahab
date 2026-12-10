@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Search, TrendingUp } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Search, TrendingUp, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ export interface OutlierAnalysisRecord {
   videos: OutlierVideo[];
   shortlisted_count: number;
   dropped_count: number;
+  processing_steps?: string[];
   created_at: string;
 }
 
@@ -44,28 +45,37 @@ interface OutliersClientProps {
 
 export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientProps) {
   const [analyses, setAnalyses] = useState<OutlierAnalysisRecord[]>(initialAnalyses);
-  const [selectedRun, setSelectedRun] = useState<OutlierAnalysisRecord | null>(initialAnalyses[0] || null);
+  const [selectedRun, setSelectedRun] = useState<OutlierAnalysisRecord | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<OutlierVideo | null>(null);
+  const [videoFilter, setVideoFilter] = useState<"all" | "shortlisted" | "dropped">("all");
   const [profileUrl, setProfileUrl] = useState("");
   const [running, setRunning] = useState(false);
+  const [liveStage, setLiveStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
     setRunning(true);
     setError(null);
+    setLiveStage("1/3 Normalizing creator URL & resolving Shorts/Videos tab...");
+    const timer = setTimeout(
+      () => setLiveStage("2/3 Fetching last 20 uploads & view counts via yt-dlp..."),
+      1200
+    );
     try {
       const created = await apiFetch<OutlierAnalysisRecord>("/api/v1/outliers/analyze", accessToken, {
         method: "POST",
         body: JSON.stringify({ creator_profile_url: profileUrl.trim(), sample_size: 20 }),
       });
+      setLiveStage("3/3 Analysis complete!");
       setAnalyses((prev) => [created, ...prev]);
       setSelectedRun(created);
-      setSelectedVideo(created.videos[0] || null);
+      setSelectedVideo(null);
       setProfileUrl("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Outlier analysis failed");
     } finally {
+      clearTimeout(timer);
       setRunning(false);
     }
   };
@@ -76,7 +86,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Creator Outlier Analytics Dashboard</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Creator Outlier Analytics</h1>
         <p className="text-sm text-muted-foreground">
           Inspects the last 20 uploads per creator, computes median views, and surfaces &gt;= 3x statistical outliers.
         </p>
@@ -84,15 +94,15 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
 
       {/* Analyze Form */}
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-6 space-y-3">
           <form onSubmit={handleAnalyze} className="flex flex-wrap items-end gap-3">
             <div className="min-w-[260px] flex-1 space-y-1.5">
-              <Label htmlFor="profile_url">External Creator Profile / Channel URL</Label>
+              <Label htmlFor="profile_url">YouTube Channel / Shorts URL</Label>
               <Input
                 id="profile_url"
                 value={profileUrl}
                 onChange={(e) => setProfileUrl(e.target.value)}
-                placeholder="https://www.youtube.com/@handle/shorts"
+                placeholder="https://www.youtube.com/@mkbhd/shorts"
                 required
               />
             </div>
@@ -101,56 +111,109 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
               {running ? "Analyzing 20 uploads..." : "Analyze Last 20 Uploads"}
             </Button>
           </form>
-          {error && <p className="mt-2 text-sm text-red-500">{error}</p>}
+          {running && liveStage && (
+            <p className="text-xs font-medium text-primary animate-pulse">{liveStage}</p>
+          )}
+          {error && <p className="text-sm text-red-500">{error}</p>}
         </CardContent>
       </Card>
 
-      {/* Grouped View */}
-      <div id="grouped" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Grouped Creator Runs ({analyses.length})</h2>
-          <span className="text-xs text-muted-foreground">
-            {totalAnalyzedVideos} videos analyzed · {totalShortlisted} outliers shortlisted
-          </span>
-        </div>
-        <div className="grid gap-4 md:grid-cols-3">
-          {analyses.map((run) => (
-            <Card
-              key={run.id}
-              onClick={() => {
-                setSelectedRun(run);
-                setSelectedVideo(run.videos[0] || null);
-              }}
-              className={`cursor-pointer transition-colors ${
-                selectedRun?.id === run.id ? "border-primary" : "hover:border-primary/50"
-              }`}
-            >
-              <CardHeader className="pb-2">
-                <CardTitle className="flex items-center justify-between text-base">
-                  <span>{run.creator_handle}</span>
-                  <TrendingUp className="h-4 w-4 text-primary" />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
-                <div>Median: {run.median_views.toLocaleString()} views</div>
-                <div>3x Threshold: {run.threshold_views.toLocaleString()} views</div>
-                <div className="flex gap-2 pt-1">
-                  <Badge variant="default">{run.shortlisted_count} shortlisted</Badge>
-                  <Badge variant="warning">{run.dropped_count} dropped</Badge>
-                </div>
+      {/* Level 1: Grouped View */}
+      {!selectedRun ? (
+        <div id="grouped" className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">Grouped Creator Runs ({analyses.length})</h2>
+            <span className="text-xs text-muted-foreground">
+              {totalAnalyzedVideos} videos analyzed · {totalShortlisted} outliers shortlisted
+            </span>
+          </div>
+          {analyses.length === 0 ? (
+            <Card>
+              <CardContent className="py-8 text-center text-sm text-muted-foreground">
+                No creator analyses yet. Enter a YouTube channel or Shorts URL above to begin.
               </CardContent>
             </Card>
-          ))}
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              {analyses.map((run) => (
+                <Card
+                  key={run.id}
+                  onClick={() => {
+                    setSelectedRun(run);
+                    setVideoFilter("all");
+                  }}
+                  className="cursor-pointer transition-colors hover:border-primary"
+                >
+                  <CardHeader className="pb-2">
+                    <CardTitle className="flex items-center justify-between text-base">
+                      <span className="truncate">{run.creator_handle}</span>
+                      <TrendingUp className="h-4 w-4 shrink-0 text-primary" />
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-1 text-xs text-muted-foreground">
+                    <div>Sample: {run.sample_size} uploads</div>
+                    <div>Median: {run.median_views.toLocaleString()} views</div>
+                    <div>3x Threshold: {run.threshold_views.toLocaleString()} views</div>
+                    <div className="flex gap-2 pt-2">
+                      <Badge variant="default">{run.shortlisted_count} shortlisted</Badge>
+                      <Badge variant="warning">{run.dropped_count} dropped</Badge>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
+      ) : (
+        /* Level 2: Individual Creator View */
+        <div id="creator" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSelectedRun(null);
+                setSelectedVideo(null);
+              }}
+            >
+              <ArrowLeft className="mr-1.5 h-4 w-4" />
+              All Creators
+            </Button>
+            <div className="flex gap-1.5">
+              {(["all", "shortlisted", "dropped"] as const).map((tab) => (
+                <Button
+                  key={tab}
+                  size="sm"
+                  variant={videoFilter === tab ? "default" : "outline"}
+                  onClick={() => setVideoFilter(tab)}
+                >
+                  {tab.charAt(0).toUpperCase() + tab.slice(1)}
+                </Button>
+              ))}
+            </div>
+          </div>
 
-      {/* Individual Creator View + Individual Video View */}
-      {selectedRun && (
-        <div id="creator" className="grid gap-6 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
+          {selectedRun.processing_steps && selectedRun.processing_steps.length > 0 && (
+            <Card className="bg-muted/40">
+              <CardContent className="pt-4 space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Processing Trace
+                </p>
+                {selectedRun.processing_steps.map((step, idx) => (
+                  <div key={idx} className="flex items-center gap-2 text-xs">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                    <span>{step}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
             <CardHeader>
               <CardTitle className="text-base">
-                {selectedRun.creator_handle} — {selectedRun.sample_size} Uploads Analyzed
+                {selectedRun.creator_handle} — {selectedRun.sample_size} Uploads (Median:{" "}
+                {selectedRun.median_views.toLocaleString()} · 3x: {selectedRun.threshold_views.toLocaleString()})
               </CardTitle>
             </CardHeader>
             <CardContent className="overflow-x-auto">
@@ -164,61 +227,88 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedRun.videos.map((v, i) => (
-                    <tr
-                      key={`${v.video_id}-${i}`}
-                      onClick={() => setSelectedVideo(v)}
-                      className={`cursor-pointer border-b border-border/50 hover:bg-muted/50 ${
-                        selectedVideo?.title === v.title ? "bg-muted/60" : ""
-                      }`}
-                    >
-                      <td className="py-2 pr-3 font-medium">{v.title}</td>
-                      <td className="py-2 pr-3 font-mono">{v.views.toLocaleString()}</td>
-                      <td className="py-2 pr-3 font-mono">{v.multiplier}x</td>
-                      <td className="py-2">
-                        <Badge variant={v.status === "shortlisted" ? "default" : "warning"}>
-                          {v.status}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
+                  {selectedRun.videos
+                    .filter((v) => videoFilter === "all" || v.status === videoFilter)
+                    .map((v, i) => (
+                      <tr
+                        key={`${v.video_id}-${i}`}
+                        onClick={() => setSelectedVideo(v)}
+                        className="cursor-pointer border-b border-border/50 hover:bg-muted/50"
+                      >
+                        <td className="py-2.5 pr-3 font-medium">{v.title}</td>
+                        <td className="py-2.5 pr-3 font-mono">{v.views.toLocaleString()}</td>
+                        <td className="py-2.5 pr-3 font-mono">{v.multiplier}x</td>
+                        <td className="py-2.5">
+                          <Badge variant={v.status === "shortlisted" ? "default" : "warning"}>
+                            {v.status}
+                          </Badge>
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
             </CardContent>
           </Card>
+        </div>
+      )}
 
-          <Card id="video">
-            <CardHeader>
-              <CardTitle className="text-base">Individual Video Analysis</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              {selectedVideo ? (
-                <>
-                  <p className="font-semibold">{selectedVideo.title}</p>
-                  <div className="flex flex-wrap gap-2">
-                    <Badge variant="outline">{selectedVideo.views.toLocaleString()} views</Badge>
-                    <Badge variant="secondary">{selectedVideo.multiplier}x median</Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground">{selectedVideo.hook_formula}</p>
-                  <p className="text-xs">{selectedVideo.summary}</p>
-                  {selectedVideo.drop_reason && (
-                    <p className="rounded-md bg-amber-500/10 p-2 text-xs text-amber-600">
-                      Drop Reason: {selectedVideo.drop_reason}
-                    </p>
-                  )}
-                  <Link
-                    href={`/intake?url=${encodeURIComponent(selectedVideo.url)}&title=${encodeURIComponent(selectedVideo.title)}`}
-                  >
-                    <Button size="sm" className="mt-2 w-full">
-                      Remix in Intake <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" />
-                    </Button>
-                  </Link>
-                </>
-              ) : (
-                <p className="text-xs text-muted-foreground">Select a video row to inspect details.</p>
+      {/* Level 3: Right-Side Overlay Drawer for Individual Video */}
+      {selectedVideo && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setSelectedVideo(null)} />
+          <aside
+            role="dialog"
+            aria-label="Individual Video Analysis"
+            className="relative z-10 flex h-full w-full max-w-md flex-col justify-between border-l border-border bg-card p-6 shadow-2xl overflow-y-auto"
+          >
+            <div className="space-y-4">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-lg font-semibold leading-snug">{selectedVideo.title}</h3>
+                <Button variant="ghost" size="sm" onClick={() => setSelectedVideo(null)} aria-label="Close drawer">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline">{selectedVideo.views.toLocaleString()} views</Badge>
+                <Badge variant="secondary">{selectedVideo.multiplier}x median</Badge>
+                <Badge variant={selectedVideo.status === "shortlisted" ? "default" : "warning"}>
+                  {selectedVideo.status}
+                </Badge>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Hook Formula</p>
+                <p className="text-sm">{selectedVideo.hook_formula}</p>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Summary</p>
+                <p className="text-sm text-muted-foreground">{selectedVideo.summary}</p>
+              </div>
+
+              {selectedVideo.drop_reason && (
+                <div className="rounded-md bg-amber-500/10 p-3 text-xs text-amber-600">
+                  <strong>Drop Reason:</strong> {selectedVideo.drop_reason}
+                </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+
+            <div className="pt-6 space-y-2 border-t border-border">
+              <Link
+                href={`/intake?url=${encodeURIComponent(selectedVideo.url)}&title=${encodeURIComponent(selectedVideo.title)}`}
+              >
+                <Button className="w-full">
+                  Remix in Idea Intake <ArrowUpRight className="ml-1.5 h-4 w-4" />
+                </Button>
+              </Link>
+              <a href={selectedVideo.url} target="_blank" rel="noreferrer" className="block">
+                <Button variant="outline" className="w-full">
+                  Open Original Video
+                </Button>
+              </a>
+            </div>
+          </aside>
         </div>
       )}
     </div>

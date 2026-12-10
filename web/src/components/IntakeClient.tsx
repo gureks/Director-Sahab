@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Sparkles, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Sparkles, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -216,27 +217,39 @@ export function IntakeClient({
                 <th className="py-2 pr-4">Topic</th>
                 <th className="py-2 pr-4">Creator</th>
                 <th className="py-2 pr-4">Stage</th>
-                <th className="py-2">Rev</th>
+                <th className="py-2 pr-4">Rev</th>
+                <th className="py-2">Inspect</th>
               </tr>
             </thead>
             <tbody>
               {jobs.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-muted-foreground">
+                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
                     No jobs ingested yet.
                   </td>
                 </tr>
               ) : (
                 jobs.map((j) => (
                   <tr key={j.id} className="border-b border-border/50">
-                    <td className="py-2 pr-4 font-medium">{j.topic_title}</td>
+                    <td className="py-2 pr-4 font-medium">
+                      <Link href={`/jobs/${j.id}`} className="hover:underline">
+                        {j.topic_title}
+                      </Link>
+                    </td>
                     <td className="py-2 pr-4">
                       <Badge variant="secondary">{j.creator_handle}</Badge>
                     </td>
                     <td className="py-2 pr-4">
                       <Badge variant="outline">{j.stage}</Badge>
                     </td>
-                    <td className="py-2 font-mono text-xs">v{j.active_revision}</td>
+                    <td className="py-2 pr-4 font-mono text-xs">v{j.active_revision}</td>
+                    <td className="py-2">
+                      <Link href={`/jobs/${j.id}`}>
+                        <Button size="sm" variant="outline">
+                          Open <ArrowUpRight className="ml-1 h-3 w-3" />
+                        </Button>
+                      </Link>
+                    </td>
                   </tr>
                 ))
               )}

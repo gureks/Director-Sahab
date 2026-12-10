@@ -1,0 +1,254 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ArrowLeft, CheckCircle2, Lock, MessageSquarePlus, Sparkles } from "lucide-react";
+import { apiFetch } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/textarea";
+
+const PIPELINE_STAGES = [
+  { key: "IDEA_INBOX", label: "Idea Inbox" },
+  { key: "SCRIPT_REVIEW", label: "Script & Hook Review" },
+  { key: "VOICE_AUDITION", label: "Voice Audition" },
+  { key: "STORYBOARD_VISUALS", label: "Storyboard & Visuals" },
+  { key: "AVATAR_RENDERING", label: "Avatar Rendering (Paid Gate)" },
+  { key: "READY_TO_PUBLISH", label: "Ready to Publish" },
+  { key: "PUBLISHED_LIVE", label: "Published & Live" },
+];
+
+export interface JobDetailData {
+  job: {
+    id: string;
+    creator_handle: string;
+    topic_title: string;
+    stage: string;
+    active_revision: number;
+  };
+  topic_seed: {
+    id: string;
+    source_type: string;
+    source_url: string | null;
+    title: string;
+    extracted_facts: { facts?: string[]; raw_excerpt?: string };
+    delta_proof: { delta_48h_metric?: string; fact_check_verdict?: string; verification_notes?: string };
+  };
+  revisions: Array<{
+    id: string;
+    revision_number: number;
+    hooks: Array<{ display_text: string; phonetic_text: string }>;
+    body_display_text: string;
+    body_phonetic_text: string;
+  }>;
+  feedback_events: Array<{
+    id: string;
+    stage: string;
+    raw_feedback: string;
+    parsed_directives: { directives?: Array<Record<string, unknown>>; rerun_from_stage?: string };
+    created_at: string;
+  }>;
+}
+
+export function JobDetailClient({
+  initialDetail,
+  accessToken,
+}: {
+  initialDetail: JobDetailData;
+  accessToken: string;
+}) {
+  const [detail, setDetail] = useState<JobDetailData>(initialDetail);
+  const [generating, setGenerating] = useState(false);
+  const [feedbackText, setFeedbackText] = useState("");
+  const [submittingFb, setSubmittingFb] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const currentIdx = PIPELINE_STAGES.findIndex((s) => s.key === detail.job.stage);
+
+  const refreshDetail = async () => {
+    const fresh = await apiFetch<JobDetailData>(`/api/v1/seeds/jobs/${detail.job.id}`, accessToken);
+    setDetail(fresh);
+  };
+
+  const handleGenerateScript = async () => {
+    setGenerating(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/jobs/${detail.job.id}/generate-script`, accessToken, { method: "POST" });
+      await refreshDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Script generation failed");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleFeedback = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!feedbackText.trim()) return;
+    setSubmittingFb(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/jobs/${detail.job.id}/feedback`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({ swipe_direction: "up", raw_feedback: feedbackText.trim() }),
+      });
+      setFeedbackText("");
+      await refreshDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Feedback submission failed");
+    } finally {
+      setSubmittingFb(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <Link href="/intake" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back to Idea Intake
+          </Link>
+          <h1 className="text-2xl font-bold tracking-tight">{detail.job.topic_title}</h1>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">{detail.job.creator_handle}</Badge>
+            <Badge variant="default">{detail.job.stage}</Badge>
+            <Badge variant="outline">Rev {detail.job.active_revision}</Badge>
+          </div>
+        </div>
+        <Button onClick={handleGenerateScript} disabled={generating}>
+          <Sparkles className="mr-2 h-4 w-4" />
+          {generating ? "Generating 3 Hooks..." : "Generate 3-Hook Script"}
+        </Button>
+      </div>
+
+      {/* Live Stage Pipeline */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">Live Pipeline Stage Status</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-7">
+            {PIPELINE_STAGES.map((stage, idx) => {
+              const done = idx < currentIdx;
+              const active = idx === currentIdx;
+              const isPaidGate = stage.key === "AVATAR_RENDERING" && idx > currentIdx;
+              return (
+                <div
+                  key={stage.key}
+                  className={`rounded-lg border p-2.5 text-xs ${
+                    active
+                      ? "border-primary bg-primary/10 font-semibold"
+                      : done
+                        ? "border-emerald-500/40 bg-emerald-500/5"
+                        : "border-border text-muted-foreground"
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span>{idx + 1}. {stage.label}</span>
+                    {done && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />}
+                    {isPaidGate && <Lock className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {error && <p className="text-sm text-red-500">{error}</p>}
+
+      {/* 48h Delta-Proof & Extracted Facts */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            48h Delta-Proof Fact Check ({detail.topic_seed.delta_proof?.fact_check_verdict || "pending"})
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm">
+          <p className="font-medium text-emerald-600">
+            Delta Metric: {detail.topic_seed.delta_proof?.delta_48h_metric || "N/A"}
+          </p>
+          {detail.topic_seed.delta_proof?.verification_notes && (
+            <p className="text-xs text-muted-foreground">{detail.topic_seed.delta_proof.verification_notes}</p>
+          )}
+          <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">
+            {(detail.topic_seed.extracted_facts?.facts || []).map((f, i) => (
+              <li key={i}>{f}</li>
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
+
+      {/* Script Revisions */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Script & 3-Second Hooks ({detail.revisions.length} revisions)</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {detail.revisions.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No script generated yet. Click &quot;Generate 3-Hook Script&quot; above.
+            </p>
+          ) : (
+            detail.revisions.map((rev) => (
+              <div key={rev.id} className="space-y-3 rounded-lg border border-border p-4">
+                <Badge variant="outline">Revision {rev.revision_number}</Badge>
+                <div className="grid gap-2 md:grid-cols-3">
+                  {rev.hooks.map((h, i) => (
+                    <div key={i} className="rounded-md bg-muted/50 p-3 text-xs space-y-1">
+                      <p className="font-semibold">Hook {i + 1}</p>
+                      <p>{h.display_text}</p>
+                      <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="space-y-1 text-xs">
+                  <p className="font-semibold">Body Script</p>
+                  <p>{rev.body_display_text}</p>
+                  <p className="text-muted-foreground italic">Phonetic: {rev.body_phonetic_text}</p>
+                </div>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Instructional Feedback Compiler */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Instructional Feedback Compiler</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form onSubmit={handleFeedback} className="space-y-3">
+            <Textarea
+              value={feedbackText}
+              onChange={(e) => setFeedbackText(e.target.value)}
+              placeholder='e.g. "Change the speed to 1.25x and pronounce CUDA as koo·daa"'
+              required
+            />
+            <Button type="submit" disabled={submittingFb}>
+              <MessageSquarePlus className="mr-2 h-4 w-4" />
+              {submittingFb ? "Compiling Directives..." : "Compile & Apply Feedback"}
+            </Button>
+          </form>
+
+          {detail.feedback_events.length > 0 && (
+            <div className="space-y-2 pt-2">
+              {detail.feedback_events.map((fb) => (
+                <div key={fb.id} className="rounded-md border border-border p-3 text-xs space-y-1">
+                  <p className="font-medium">&ldquo;{fb.raw_feedback}&rdquo;</p>
+                  <p className="text-muted-foreground">
+                    Rerun from: {fb.parsed_directives?.rerun_from_stage || "N/A"} · Directives:{" "}
+                    {JSON.stringify(fb.parsed_directives?.directives || [])}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

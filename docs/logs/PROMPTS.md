@@ -71,3 +71,21 @@
   - Commit 2.3 (`dcc7ad0`): `POST /api/v1/jobs/{id}/generate-script` (3 hooks + phonetic normalizer).
   - Commit 2.4: `POST /api/v1/jobs/{id}/feedback` Instructional Feedback Compiler + UAT checklist.
 - **Decisions Triggered:** `DEC-004`, `DEC-005`, `DEC-006`, `DEC-007`.
+
+## P-005
+- **Date/Time (IST):** 2026-12-10 18:11 IST
+- **Phase / Type:** Phase 2 UAT Fixes & UX Upgrades
+- **Prompt:**
+> 1. Analyze gives 400 on instagram URL provided. No visibility of what youtube shorts are being processes, it instantly showed 3 uploads analyzed with 0 scores for each and dropped for everything. No proper tracking or visibility. Every score calculation just says 0.
+> 2. The creator outlier dashboard is just one page scroll view, it should have proper progressive disclosure implemented based on grouped view, individual view, individual video naalysis etc. Decide the proper UX for approaching this - Maybe using right side overlay drawer for individual video clicked, or something else around it.
+> 3. Idea intake does start out a new active job when remixed from trend connector, stuck at script review mode; i think that was expected behaviour.
+> 4. On direct link remix, it showed ingesting but then showed 0 verified updates or changes. I think that was expected behaviour. Please check if web_search is available with gemini API. Also show live status of each stage of the job.
+> 5. No view currently available for individual jobs to be seen after idea intake fans out a new job.
+> 6. After the above changes are verified and implemented, pass the UAT.
+
+- **Outputs:**
+  - Fixed `yt-dlp` YouTube channel/Shorts tab resolution & per-video view_count enrichment + informative Instagram error + `processing_steps` trace (`api/app/services/outliers.py`).
+  - Enabled Gemini `google_search` grounding in `invoke_stateless_llm` + `run_delta_proof_fact_check` (`api/app/services/llm_client.py`, `api/app/services/ingestion.py`).
+  - Added `GET /api/v1/seeds/jobs/{job_id}` and `/jobs/[id]` Individual Job Detail View with live 7-stage pipeline stepper, 48h Delta-Proof card, 3-hook script generator, and feedback compiler.
+  - Refactored `/outliers` into 3-level Progressive Disclosure UX (Grouped View -> Individual Creator View -> Right-Side Overlay Drawer for Individual Video).
+- **Decisions Triggered:** Progressive disclosure with right-side slide-over drawer for individual video analysis; `/jobs/[id]` detail page for fanned-out jobs.
