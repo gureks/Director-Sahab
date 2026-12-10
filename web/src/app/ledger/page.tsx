@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { Topbar } from "@/components/Topbar";
+import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
@@ -55,9 +55,8 @@ export default async function LedgerPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <Topbar totalCostInr={summary.total_cost_inr} userEmail={session?.user?.email} />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <AppShell totalCostInr={summary.total_cost_inr} userEmail={session?.user?.email}>
+      <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">LLM & HeyGen Cost Ledger</h1>
@@ -70,7 +69,7 @@ export default async function LedgerPage() {
           </Badge>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-4">
+        <div id="summary" className="grid gap-4 sm:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground">Total Spend</CardTitle>
@@ -109,7 +108,7 @@ export default async function LedgerPage() {
           </Card>
         </div>
 
-        <Card>
+        <Card id="logs">
           <CardHeader>
             <CardTitle className="text-base">Recent Invocations</CardTitle>
           </CardHeader>
@@ -152,7 +151,7 @@ export default async function LedgerPage() {
             </table>
           </CardContent>
         </Card>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }

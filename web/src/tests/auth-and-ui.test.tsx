@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { authConfig } from "@/auth.config";
 import { CreatorStudioClient } from "@/components/CreatorStudioClient";
+import { SidebarNav } from "@/components/SidebarNav";
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/creators",
+}));
 
 describe("authConfig route protection", () => {
   it("blocks unauthenticated users on protected routes", () => {
@@ -51,5 +56,23 @@ describe("CreatorStudioClient", () => {
     );
     expect(screen.getByText("@gurek.work")).toBeTruthy();
     expect(screen.getByText("4 looks recommended")).toBeTruthy();
+  });
+});
+
+describe("SidebarNav", () => {
+  it("renders categorized nav and shows subpages submenu on hover", () => {
+    render(
+      <SidebarNav totalCostInr="12.34" userEmail="admin@directorsahab.dev" signOutAction={async () => {}}>
+        <div>Content</div>
+      </SidebarNav>
+    );
+    expect(screen.getByText("Workspace")).toBeTruthy();
+    expect(screen.getByText("Personas & Feeds")).toBeTruthy();
+    expect(screen.getByText("Observability")).toBeTruthy();
+
+    const creatorLink = screen.getByText("Creator Studio").closest("li")!;
+    fireEvent.mouseEnter(creatorLink);
+    expect(screen.getByText("All Personas")).toBeTruthy();
+    expect(screen.getByText("New Persona")).toBeTruthy();
   });
 });

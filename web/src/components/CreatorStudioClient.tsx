@@ -25,6 +25,7 @@ export interface CreatorRecord {
 interface CreatorStudioClientProps {
   initialCreators: CreatorRecord[];
   accessToken: string;
+  openNewByDefault?: boolean;
 }
 
 interface FormState {
@@ -49,9 +50,13 @@ const emptyForm = (): FormState => ({
   phoneticPairs: [{ key: "NVIDIA", value: "en·vi·dee·aa" }],
 });
 
-export function CreatorStudioClient({ initialCreators, accessToken }: CreatorStudioClientProps) {
+export function CreatorStudioClient({
+  initialCreators,
+  accessToken,
+  openNewByDefault = false,
+}: CreatorStudioClientProps) {
   const [creators, setCreators] = useState<CreatorRecord[]>(initialCreators);
-  const [form, setForm] = useState<FormState | null>(null);
+  const [form, setForm] = useState<FormState | null>(() => (openNewByDefault ? emptyForm() : null));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 

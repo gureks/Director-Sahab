@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { Coins, ShieldCheck, Users } from "lucide-react";
 import { auth } from "@/auth";
-import { Topbar } from "@/components/Topbar";
+import { AppShell } from "@/components/AppShell";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiFetch } from "@/lib/api";
 
 interface LedgerSummary {
   total_cost_inr: string;
-  total_input_tokens: number;
-  total_output_tokens: number;
+  total_cost_usd: string;
   total_calls: number;
 }
 
@@ -18,8 +17,7 @@ export default async function HomePage() {
 
   let summary: LedgerSummary = {
     total_cost_inr: "0",
-    total_input_tokens: 0,
-    total_output_tokens: 0,
+    total_cost_usd: "0",
     total_calls: 0,
   };
 
@@ -27,18 +25,17 @@ export default async function HomePage() {
     try {
       summary = await apiFetch<LedgerSummary>("/api/v1/ledger/summary", accessToken);
     } catch {
-      // Render fallback summary if API is temporarily unreachable
+      // Fallback if API is temporarily unreachable
     }
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      <Topbar totalCostInr={summary.total_cost_inr} userEmail={session?.user?.email} />
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
+    <AppShell totalCostInr={summary.total_cost_inr} userEmail={session?.user?.email}>
+      <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Studio Control</h1>
           <p className="text-sm text-muted-foreground">
-            Phase 1 Foundation active — Auth, PostgreSQL RLS-ready schemas, Token Ledger, and Creator Personas.
+            Phase 1 Foundation active — Auth, PostgreSQL RLS-ready schemas, Token & HeyGen Ledger, and Creator Personas.
           </p>
         </div>
 
@@ -60,12 +57,14 @@ export default async function HomePage() {
           <Link href="/ledger">
             <Card className="h-full transition-colors hover:border-primary/60">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-base">Token & Cost Ledger</CardTitle>
+                <CardTitle className="text-base">Cost Ledger</CardTitle>
                 <Coins className="h-4 w-4 text-primary" />
               </CardHeader>
               <CardContent>
-                <p className="text-2xl font-bold font-mono">₹{Number(summary.total_cost_inr).toFixed(4)}</p>
-                <p className="text-xs text-muted-foreground">{summary.total_calls} stateless LLM calls logged</p>
+                <p className="font-mono text-2xl font-bold">₹{Number(summary.total_cost_inr).toFixed(4)}</p>
+                <p className="text-xs text-muted-foreground">
+                  ${Number(summary.total_cost_usd).toFixed(4)} USD · {summary.total_calls} calls logged
+                </p>
               </CardContent>
             </Card>
           </Link>
@@ -73,7 +72,7 @@ export default async function HomePage() {
           <Card className="h-full">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
               <CardTitle className="text-base">Zero-Dollar Gate Lock</CardTitle>
-              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <ShieldCheck className="h-4 w-4 text-emerald-500" />
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
@@ -82,7 +81,7 @@ export default async function HomePage() {
             </CardContent>
           </Card>
         </div>
-      </main>
-    </div>
+      </div>
+    </AppShell>
   );
 }
