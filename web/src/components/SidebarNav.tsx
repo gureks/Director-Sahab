@@ -93,14 +93,12 @@ export const NAV_CATEGORIES: NavCategory[] = [
       },
       {
         label: "Gate Dashboard",
-        href: "/dashboard",
+        href: "/pipeline",
         icon: Kanban,
-        badge: "P3",
-        disabled: true,
         subItems: [
-          { label: "Kanban Board", href: "/dashboard?view=kanban" },
-          { label: "Tabular View", href: "/dashboard?view=table" },
-          { label: "Swipe Triage", href: "/dashboard?view=swipe" },
+          { label: "Kanban Board", href: "/pipeline?view=kanban" },
+          { label: "Tabular View", href: "/pipeline?view=table" },
+          { label: "Swipe Triage", href: "/pipeline?view=swipe" },
         ],
       },
     ],
