@@ -184,6 +184,8 @@ status TEXT NOT NULL DEFAULT 'scheduled'
 );
 ```
 
+> Note: Added in P-004 — `trend_items` (scraped signal scores, shortlist/drop status, drop_reason, engagement metrics) and `outlier_analyses` (20-upload creator median baseline, 3x threshold, per-video summary/hook/drop_reason) in `0002_trend_and_outlier_tables.py` to power the Phase 2 Trend & Outlier Analytics dashboards.
+
 ---
 
 ## 3. Instructional Feedback Compiler Specification

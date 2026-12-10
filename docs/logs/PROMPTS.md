@@ -64,5 +64,10 @@
 > 4. The trend connectors should also have a dashboard screen that shows what all has been scrapped or read and show scoring of each, which was shortlist for video, which was dropped and why, some other metriccs for better understanding of the scrapped data.
 > 5. Just like trends, creator outlier should also have a dashboard screen - grouped view, individual creator view, individual video analyzed view, and so on about what was shortlisted, summaries for each video which was dropped and why, some other relevant metrics calculated for better understanding of the analyzed data.
 
-- **Outputs:** *(in progress)*
-- **Decisions Triggered:** `DEC-004` (20 uploads outlier window), `DEC-005` (pre-seeded connectors), `DEC-006` (48h Delta-Proof fact-checking layer), `DEC-007` (env-only prod host/CORS/domain config + Trend/Outlier analytics tables).
+- **Outputs:**
+  - Commit 2.0 (`f9bf0f0`): Strictly env-driven `CORS_ORIGINS`, `ALLOWED_HOSTS`, `WEB_PORT`, `API_PORT`, `DOMAIN_NAME` + `TrustedHostMiddleware`.
+  - Commit 2.1 (`184847b`): `0002_trend_and_outlier_tables.py`, pre-seeded connectors, `/api/v1/connectors` + `/connectors` Trend Scraping & Scoring Dashboard.
+  - Commit 2.2 (`e3c9795`): `/api/v1/seeds/ingest` (48h Delta-Proof + multi-creator fan-out), `/api/v1/outliers/analyze` (20-upload `yt-dlp`), `/intake` UI, and `/outliers` Grouped/Creator/Video Analytics Dashboard.
+  - Commit 2.3 (`dcc7ad0`): `POST /api/v1/jobs/{id}/generate-script` (3 hooks + phonetic normalizer).
+  - Commit 2.4: `POST /api/v1/jobs/{id}/feedback` Instructional Feedback Compiler + UAT checklist.
+- **Decisions Triggered:** `DEC-004`, `DEC-005`, `DEC-006`, `DEC-007`.
