@@ -1,4 +1,5 @@
 from decimal import Decimal
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,6 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.security import hash_password
 from app.models.tables import Creator, FeedConnector, User, Workspace, WorkspaceMember
+from app.services.persona_extractor import parse_persona_markdown
+
+
+def _load_example_persona(filename: str) -> dict:
+    """Load and parse a persona markdown file from docs/examples if available."""
+    for base in (Path("/app/docs/examples"), Path(__file__).resolve().parents[3] / "docs" / "examples"):
+        target = base / filename
+        if target.is_file():
+            return parse_persona_markdown(target.read_text(encoding="utf-8")).get("persona_profile", {})
+    return {}
 
 
 async def seed_initial_data(db: AsyncSession) -> None:
@@ -36,15 +47,19 @@ async def seed_initial_data(db: AsyncSession) -> None:
     if member is None:
         db.add(WorkspaceMember(workspace_id=workspace.id, user_id=admin.id, role="owner"))
 
-    creator_stmt = select(Creator).where(Creator.workspace_id == workspace.id).limit(1)
-    existing_creator = (await db.execute(creator_stmt)).scalar_one_or_none()
-    if existing_creator is None:
+    gurek_persona = _load_example_persona("gurek_persona.md")
+    gaurika_persona = _load_example_persona("gaurika_persona.md")
+
+    creator_stmt = select(Creator).where(Creator.workspace_id == workspace.id)
+    existing_creators = list((await db.execute(creator_stmt)).scalars().all())
+    if not existing_creators:
         starter_creators = [
             Creator(
                 workspace_id=workspace.id,
                 handle="@gurek.work",
                 display_name="Gurek",
                 brand_voice_prompt="Pragmatic AI engineer & founder. Direct, benchmark-driven, zero fluff.",
+                persona_profile=gurek_persona,
                 phonetic_dictionary={"NVIDIA": "en·vi·dee·aa", "API": "ay·pee·eye"},
                 default_speech_rate=Decimal("1.15"),
                 voicestudio_voice_id="placeholder_gurek_voice_id",
@@ -59,6 +74,7 @@ async def seed_initial_data(db: AsyncSession) -> None:
                 handle="@artificial.gaurika",
                 display_name="Gaurika",
                 brand_voice_prompt="Curious, high-energy AI researcher. Clear analogies, fast-paced hooks.",
+                persona_profile=gaurika_persona,
                 phonetic_dictionary={"NVIDIA": "en·vi·dee·aa", "LLM": "el·el·em"},
                 default_speech_rate=Decimal("1.20"),
                 voicestudio_voice_id="placeholder_gaurika_voice_id",
@@ -70,6 +86,13 @@ async def seed_initial_data(db: AsyncSession) -> None:
             ),
         ]
         db.add_all(starter_creators)
+    else:
+        for c in existing_creators:
+            if not c.persona_profile:
+                if "gurek" in c.handle.lower() and gurek_persona:
+                    c.persona_profile = gurek_persona
+                elif "gaurika" in c.handle.lower() and gaurika_persona:
+                    c.persona_profile = gaurika_persona
 
     conn_stmt = select(FeedConnector).where(FeedConnector.workspace_id == workspace.id).limit(1)
     existing_conn = (await db.execute(conn_stmt)).scalar_one_or_none()

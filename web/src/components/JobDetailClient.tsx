@@ -9,8 +9,11 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Edit3,
   ExternalLink,
+  Film,
   Lock,
   MessageSquarePlus,
   PlayCircle,
@@ -22,6 +25,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useNotifications } from "@/components/NotificationsProvider";
+import { AssetActions } from "@/components/pipeline/AssetActions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -55,6 +59,9 @@ export interface JobDetailData {
       task_logs?: Array<{ step: string; status: string; detail: string; timestamp: string }>;
       hooks_audio?: string[];
       body_audio_key?: string;
+      final_video_key?: string;
+      avatar_video_key?: string;
+      top_preview_key?: string;
     };
   };
   topic_seed: {
@@ -135,6 +142,24 @@ export function JobDetailClient({
   const hooksCount = detail.job.artifacts?.hooks_audio?.length || 0;
   const totalAssets = hooksCount + (detail.job.artifacts?.body_audio_key ? 1 : 0);
   const audioReady = audioStatus === "ready" && totalAssets > 0;
+
+  const defaultExpandedKey = (() => {
+    const st = detail.job.stage;
+    if (st === "AVATAR_RENDERING" || st === "READY_TO_PUBLISH" || st === "PUBLISHED_LIVE") return "render";
+    if (st === "STORYBOARD_VISUALS") return "timeline";
+    return "hooks";
+  })();
+
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    render: defaultExpandedKey === "render",
+    timeline: defaultExpandedKey === "timeline",
+    hooks: defaultExpandedKey === "hooks",
+    feedback: false,
+    delta: false,
+  });
+
+  const toggleSection = (key: string) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const refreshDetail = async () => {
     const fresh = await apiFetch<JobDetailData>(`/api/v1/seeds/jobs/${detail.job.id}`, accessToken);
@@ -338,7 +363,14 @@ export function JobDetailClient({
             </div>
           </div>
           {detail.job.artifacts?.body_audio_key && (
-            <audio controls className="h-8 max-w-xs" src={`/api/assets/${detail.job.artifacts.body_audio_key}`} />
+            <div className="flex flex-wrap items-center gap-2">
+              <audio controls className="h-8 max-w-xs" src={`/api/assets/${detail.job.artifacts.body_audio_key}`} />
+              <AssetActions
+                assetKey={detail.job.artifacts.body_audio_key}
+                title={`${detail.job.topic_title} - Body Audio`}
+                onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+              />
+            </div>
           )}
         </CardContent>
       </Card>
@@ -417,84 +449,107 @@ export function JobDetailClient({
 
       {error && <p className="text-sm text-rose-500">{error}</p>}
 
-      {/* 48h Delta-Proof & Extracted Facts */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">
-            48h Delta-Proof Fact Check ({detail.topic_seed.delta_proof?.fact_check_verdict || "pending"})
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <p className="font-medium text-emerald-600 dark:text-emerald-400">
-            Delta Metric: {detail.topic_seed.delta_proof?.delta_48h_metric || "N/A"}
-          </p>
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs">
-            <span className="font-semibold text-foreground">Root Origin:</span>
-            <Badge variant="outline">{detail.topic_seed.source_type}</Badge>
-            {detail.topic_seed.source_url ? (
-              <a
-                href={detail.topic_seed.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-primary hover:underline break-all"
-              >
-                {detail.topic_seed.source_url}
-                <ExternalLink className="h-3 w-3 shrink-0" />
-              </a>
-            ) : (
-              <span className="text-muted-foreground">Manual text / seeded topic</span>
-            )}
+      {/* 1. Latest-first: Final Render & Gate-Locked Avatar */}
+      <Card id="render-section">
+        <CardHeader
+          className="cursor-pointer select-none py-3"
+          onClick={() => toggleSection("render")}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              {openSections.render ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              <Film className="h-4 w-4 text-primary" />
+              Final Composite & Avatar Render
+              {defaultExpandedKey === "render" && <Badge variant="warning">Action Needed</Badge>}
+            </CardTitle>
+            <Badge variant="outline">
+              {detail.job.artifacts?.final_video_key ? "Rendered" : "Gate Locked"}
+            </Badge>
           </div>
-          {detail.topic_seed.delta_proof?.verification_notes && (
-            <p className="text-xs text-muted-foreground">{detail.topic_seed.delta_proof.verification_notes}</p>
-          )}
-          {Array.isArray(detail.topic_seed.delta_proof?.grounding_sources) &&
-            detail.topic_seed.delta_proof.grounding_sources.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-foreground">Verification Sources:</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {detail.topic_seed.delta_proof.grounding_sources.map((src, idx) => (
-                    <a
-                      key={idx}
-                      href={src.uri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] text-primary hover:bg-muted"
-                    >
-                      <span className="max-w-[220px] truncate">{src.title || src.uri}</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" />
-                    </a>
-                  ))}
-                </div>
+        </CardHeader>
+        {openSections.render && (
+          <CardContent className="space-y-3 text-sm">
+            {detail.job.artifacts?.final_video_key ? (
+              <div className="space-y-2">
+                <video
+                  controls
+                  className="max-h-96 rounded-lg border border-border bg-black"
+                  src={`/api/assets/${detail.job.artifacts.final_video_key}`}
+                />
+                <AssetActions
+                  assetKey={detail.job.artifacts.final_video_key}
+                  title={`${detail.job.topic_title} - Final 1080x1920`}
+                  onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+                />
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                HeyGen Avatar III &amp; FFmpeg 1080x1920 split-screen render is gated until stage reaches AVATAR_RENDERING and user approves spend.
+              </p>
+            )}
+            {detail.job.artifacts?.top_preview_key && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2 text-xs">
+                <span>Top B-Roll Preview MP4</span>
+                <AssetActions
+                  assetKey={detail.job.artifacts.top_preview_key}
+                  title={`${detail.job.topic_title} - Top B-Roll`}
+                  onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+                />
               </div>
             )}
-          {Array.isArray(detail.topic_seed.delta_proof?.grounding_queries) &&
-            detail.topic_seed.delta_proof.grounding_queries.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-medium text-muted-foreground">Search Queries:</span>
-                {detail.topic_seed.delta_proof.grounding_queries.map((q, idx) => (
-                  <Badge key={idx} variant="secondary" className="text-[10px]">
-                    {q}
-                  </Badge>
-                ))}
+            {detail.job.artifacts?.avatar_video_key && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-2 text-xs">
+                <span>Bottom Avatar MP4</span>
+                <AssetActions
+                  assetKey={detail.job.artifacts.avatar_video_key}
+                  title={`${detail.job.topic_title} - Avatar`}
+                  onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+                />
               </div>
             )}
-          <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">
-            {(detail.topic_seed.extracted_facts?.facts || []).map((f, i) => (
-              <li key={i}>{f}</li>
-            ))}
-          </ul>
-        </CardContent>
+          </CardContent>
+        )}
       </Card>
 
-      {/* Script Revisions + Voice Audition + Approve Hook */}
-      <Card id="hooks-section">
-        <CardHeader>
-          <CardTitle className="text-base">
-            Script & 3-Second Hooks ({detail.revisions.length} revisions)
-          </CardTitle>
+      {/* 2. Latest-first: Line-by-Line Timestamped Timeline Editor (Phase 4) */}
+      <Card id="timeline-section">
+        <CardHeader
+          className="cursor-pointer select-none py-3"
+          onClick={() => toggleSection("timeline")}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              {openSections.timeline ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              Timestamped Timeline &amp; Visual Waterfall
+              {defaultExpandedKey === "timeline" && <Badge variant="warning">Action Needed</Badge>}
+            </CardTitle>
+            <Badge variant="outline">Phase 4 Editor</Badge>
+          </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        {openSections.timeline && (
+          <CardContent id="timeline-editor-mount">
+            <p className="text-xs text-muted-foreground">
+              Timeline segments load here once audio alignment &amp; visual waterfall complete.
+            </p>
+          </CardContent>
+        )}
+      </Card>
+
+      {/* 3. Script Revisions + Voice Audition + Approve Hook */}
+      <Card id="hooks-section">
+        <CardHeader
+          className="cursor-pointer select-none py-3"
+          onClick={() => toggleSection("hooks")}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-base">
+              {openSections.hooks ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+              Script &amp; 3-Second Hooks ({detail.revisions.length} revisions)
+              {defaultExpandedKey === "hooks" && <Badge variant="warning">Action Needed</Badge>}
+            </CardTitle>
+          </div>
+        </CardHeader>
+        {openSections.hooks && <CardContent className="space-y-4">
           {detail.revisions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No script generated yet. Click &quot;Run Auto-Pipeline to Voice Audition&quot; above.
@@ -534,7 +589,14 @@ export function JobDetailClient({
                           <p>{h.display_text}</p>
                           <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
                           {h.audio_key && (
-                            <audio controls className="mt-2 h-8 w-full" src={`/api/assets/${h.audio_key}`} />
+                            <div className="mt-2 space-y-1.5">
+                              <audio controls className="h-8 w-full" src={`/api/assets/${h.audio_key}`} />
+                              <AssetActions
+                                assetKey={h.audio_key}
+                                title={`${detail.job.topic_title} - Hook ${hookNum}`}
+                                onNotify={(msg) => notifs?.pushNotification({ level: "info", title: "Asset", message: msg, job_id: detail.job.id })}
+                              />
+                            </div>
                           )}
                         </div>
                         <Button
@@ -564,15 +626,21 @@ export function JobDetailClient({
               </div>
             ))
           )}
-        </CardContent>
+        </CardContent>}
       </Card>
 
-      {/* Instructional Feedback Compiler */}
+      {/* 4. Instructional Feedback Compiler */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Instructional Feedback Compiler</CardTitle>
+        <CardHeader
+          className="cursor-pointer select-none py-3"
+          onClick={() => toggleSection("feedback")}
+        >
+          <CardTitle className="flex items-center gap-2 text-base">
+            {openSections.feedback ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            Instructional Feedback Compiler ({detail.feedback_events.length})
+          </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        {openSections.feedback && <CardContent className="space-y-4">
           <form onSubmit={handleFeedback} className="space-y-3">
             <Textarea
               value={feedbackText}
@@ -599,7 +667,83 @@ export function JobDetailClient({
               ))}
             </div>
           )}
-        </CardContent>
+        </CardContent>}
+      </Card>
+
+      {/* 5. Earliest: 48h Delta-Proof & Extracted Facts */}
+      <Card>
+        <CardHeader
+          className="cursor-pointer select-none py-3"
+          onClick={() => toggleSection("delta")}
+        >
+          <CardTitle className="flex items-center gap-2 text-base">
+            {openSections.delta ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+            48h Delta-Proof Fact Check ({detail.topic_seed.delta_proof?.fact_check_verdict || "pending"})
+          </CardTitle>
+        </CardHeader>
+        {openSections.delta && (
+          <CardContent className="space-y-3 text-sm">
+            <p className="font-medium text-emerald-600 dark:text-emerald-400">
+              Delta Metric: {detail.topic_seed.delta_proof?.delta_48h_metric || "N/A"}
+            </p>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs">
+              <span className="font-semibold text-foreground">Root Origin:</span>
+              <Badge variant="outline">{detail.topic_seed.source_type}</Badge>
+              {detail.topic_seed.source_url ? (
+                <a
+                  href={detail.topic_seed.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-primary hover:underline break-all"
+                >
+                  {detail.topic_seed.source_url}
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              ) : (
+                <span className="text-muted-foreground">Manual text / seeded topic</span>
+              )}
+            </div>
+            {detail.topic_seed.delta_proof?.verification_notes && (
+              <p className="text-xs text-muted-foreground">{detail.topic_seed.delta_proof.verification_notes}</p>
+            )}
+            {Array.isArray(detail.topic_seed.delta_proof?.grounding_sources) &&
+              detail.topic_seed.delta_proof.grounding_sources.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-foreground">Verification Sources:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {detail.topic_seed.delta_proof.grounding_sources.map((src, idx) => (
+                      <a
+                        key={idx}
+                        href={src.uri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] text-primary hover:bg-muted"
+                      >
+                        <span className="max-w-[220px] truncate">{src.title || src.uri}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0" />
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            {Array.isArray(detail.topic_seed.delta_proof?.grounding_queries) &&
+              detail.topic_seed.delta_proof.grounding_queries.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="font-medium text-muted-foreground">Search Queries:</span>
+                  {detail.topic_seed.delta_proof.grounding_queries.map((q, idx) => (
+                    <Badge key={idx} variant="secondary" className="text-[10px]">
+                      {q}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+            <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">
+              {(detail.topic_seed.extracted_facts?.facts || []).map((f, i) => (
+                <li key={i}>{f}</li>
+              ))}
+            </ul>
+          </CardContent>
+        )}
       </Card>
 
       {/* Background Task Details Side Drawer (Progressive Disclosure) */}

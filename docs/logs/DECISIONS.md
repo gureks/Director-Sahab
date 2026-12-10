@@ -57,3 +57,24 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
 - **Date:** 2026-12-10
 - **Phase:** Phase 3
 - **Decision:** Serve the Multi-View Gate Dashboard at `/pipeline` (`web/src/app/(dashboard)/pipeline/page.tsx`) with `?view=kanban|table|swipe` and hover submenus in `SidebarNav.tsx`.
+
+
+## DEC-011: BL-005 Persona Extractor & Deterministic TTS Phonetic Normalizer
+- **Date:** 2026-12-10
+- **Phase:** Phase 4 (Pre-Phase 4 Foundation)
+- **Decision:** Add a `persona_profile` JSONB column on `creators` storing structured tone fields (`role`, `positioning`, `mission`, `target_audience`, `voice_attributes`, `tone_across_situations`, `pacing_cadence`, `visual_styling`, `catchphrases`, `frequent_vocabulary`, `taboo_words`, `hook_formula`, `engagement_question`) with a `.md` upload/paste parser in `/creators` and automatic startup/API seeding from `docs/examples/*_persona.md`. Pass `persona_profile` into LLM script generation and run a deterministic TTS phonetic normalizer on `body_phonetic_text` + hooks before VoiceStudio synthesis.
+
+## DEC-012: Agentic HyperFrames + Remotion Renderer & Strict Visual Waterfall
+- **Date:** 2026-12-10
+- **Phase:** Phase 4
+- **Decision:** Use the Agentic HyperFrames/Remotion renderer as primary generator when a segment carries a `StyleSkill` motion preset (including the 6 seeded `claude-animate-skills`: `zachdfilms` [local Three.js/CSS 3D + optional `HIGGSFIELD_API_KEY`], `minimal-graphics`, `stick-figure`, `breakdown`, `map-route`, `graph`), and for photographic/live-capture segments run the strict hierarchy `Unsplash -> Openverse -> Wikimedia/Archive -> Playwright live screencapture (with text-highlight) -> Blank frame fallback`, gated by FFmpeg middle-frame + Gemini `vision_analyze` QA and 1–2s micro-pacing cuts.
+
+## DEC-013: Worker Containerization (Option B)
+- **Date:** 2026-12-10
+- **Phase:** Phase 4
+- **Decision:** Upgrade `worker/Dockerfile` with Node.js 22, Chromium/Playwright, Remotion, HyperFrames CLI, Pillow, and FFmpeg so deterministic HTML/React motion rendering and live DOM screencapture run inside the worker container.
+
+## DEC-014: Configurable HeyGen Avatar III & Zero-Dollar Overnight Gate
+- **Date:** 2026-12-10
+- **Phase:** Phase 4
+- **Decision:** Configure HeyGen endpoint (`HEYGEN_API_URL`, default `https://api.heygen.com/v3/videos`, Avatar III `engine: {"type": "avatar_iii"}`) and cost (`HEYGEN_COST_PER_SEC_USD=0.01`) via `.env`. Enforce the hard Zero-Dollar Gate (`stage == 'AVATAR_RENDERING'`) in `api/app/routers/heygen.py` and keep live HeyGen calls disabled until explicit user approval.

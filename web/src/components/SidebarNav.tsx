@@ -11,6 +11,7 @@ import {
   Kanban,
   LayoutDashboard,
   Menu,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Rss,
@@ -103,6 +104,16 @@ export const NAV_CATEGORIES: NavCategory[] = [
           { label: "Kanban Board", href: "/pipeline?view=kanban" },
           { label: "Tabular View", href: "/pipeline?view=table" },
           { label: "Swipe Triage", href: "/pipeline?view=swipe" },
+        ],
+      },
+      {
+        label: "Design Style Lab",
+        href: "/styles",
+        icon: Palette,
+        subItems: [
+          { label: "Style Library", href: "/styles" },
+          { label: "Import SKILL.md", href: "/styles?tab=import" },
+          { label: "Extract from Video", href: "/styles?tab=extract" },
         ],
       },
     ],
@@ -274,7 +285,7 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
   return (
     <div className="flex min-h-screen bg-background">
       {/* Desktop Sidebar */}
-      <aside className={cn("hidden shrink-0 border-r border-border bg-card transition-all md:sticky md:top-0 md:block md:h-screen md:overflow-y-auto", collapsed ? "w-16" : "w-64")}>
+      <aside className={cn("relative z-40 hidden shrink-0 border-r border-border bg-card transition-all md:sticky md:top-0 md:block md:h-screen md:overflow-visible", collapsed ? "w-16" : "w-64")}>
         {renderNavContent(false)}
       </aside>
 

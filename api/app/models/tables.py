@@ -68,6 +68,7 @@ class Creator(Base):
     handle: Mapped[str] = mapped_column(Text, nullable=False)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     brand_voice_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    persona_profile: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
     phonetic_dictionary: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
     default_speech_rate: Mapped[Decimal] = mapped_column(Numeric(3, 2), nullable=False, default=Decimal("1.15"))
     voicestudio_voice_id: Mapped[str] = mapped_column(Text, nullable=False)

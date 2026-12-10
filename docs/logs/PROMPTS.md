@@ -193,3 +193,20 @@
   - `web/src/components/JobDetailClient.tsx`: added Refresh button, Root Origin (`source_type` + `source_url`), and Verification Sources (`grounding_sources` + `grounding_queries`) in 48h Delta-Proof card.
   - `web/src/components/pipeline/`: added universal Search + Creator filter across Kanban, Tabular, and Swipe views; added `getEffectiveStage` bucketing and `getKanbanCardBorderClass` status borders on Kanban cards.
 - **Decisions Triggered:** Strict env-only `Settings` fields for sensitive config; `getEffectiveStage` bucketing + auto-skip on approval.
+
+
+## P-011
+- **Date/Time (IST):** 2026-12-10 22:14 IST
+- **Phase / Type:** Phase 3 Final Tweaks + Phase 4 Planning & Swarm Execution (Design Style Lab, Line-by-Line Timeline Editor & Gated HeyGen Compositor)
+- **Prompt:**
+> 1. Universal Download & Web Share API (navigator.share) actions on all audio and video assets.
+> 2. Sidebar navigation overflow is hiding the submenu on hover. 
+> 
+> UAT passed for phase 3. 
+> 
+> /swarm Execute Phase 4 per docs/plan/PHASE4.md and AGENTS.md.
+> Follow Stage 0 LOG → Stage 1 RESEARCH → Stage 2 PLAN → Stage 3 ASK first.
+> ...
+
+- **Outputs:** *(Pending Stage 3 approval & implementation)*
+- **Decisions Triggered:** *(Pending Stage 3 approval)*

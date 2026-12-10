@@ -75,3 +75,24 @@ Every library or architectural choice evaluated during Stage 1 Research is score
 | `whisperx` (wav2vec2 forced alignment) ✅ | 5 | 4 | 5 | 5 | 19 | Specced in `SPEC.md`/`ARCHITECTURE.md`; phoneme-level forced alignment yields exact `start_ms` / `end_ms` per spoken sentence for Phase 4 timeline sync. |
 | `faster-whisper` word timestamps alone | 3 | 5 | 4 | 3 | 15 | Cross-attention timestamps drift by 150-400ms compared to wav2vec2 forced alignment. |
 | External cloud STT (Deepgram/AssemblyAI) | 3 | 4 | 4 | 2 | 13 | Adds per-minute external API cost, violating Zero-Dollar local-first design. |
+
+
+---
+
+## Phase 4: Motion Graphics & Visual Waterfall Fallback Engine
+
+| Alternative | Fit | Perf | DX | Phase Fit | Total | Notes |
+|---|---|---|---|---|---|---|
+| HyperFrames CLI (`npx hyperframes render`) + HTML/CSS fallback ✅ | 5 | 4 | 5 | 5 | 19 | Specced in `SPEC.md`/`PHASE4.md`; deterministic HTML/CSS/GSAP compositions, native `SKILL.md` alignment, zero licensing cost. |
+| Remotion | 4 | 4 | 4 | 3 | 15 | Requires React bundler/Chromium setup and commercial license above free tier. |
+| FFmpeg-only `drawtext` / `filter_complex` | 2 | 5 | 2 | 2 | 11 | Poor typography, no CSS grid/flexbox/modern design tokens, cannot import `SKILL.md` CSS specs. |
+
+---
+
+## Phase 4: Stock & Live Visual Waterfall Sources
+
+| Alternative | Fit | Perf | DX | Phase Fit | Total | Notes |
+|---|---|---|---|---|---|---|
+| Unsplash + Openverse + Playwright Live + HyperFrames ✅ | 5 | 4 | 5 | 5 | 19 | Zero-cost open-license waterfall with source attribution, live URL capture, and guaranteed non-blank synthetic fallback. |
+| Pexels + Pixabay only | 3 | 4 | 4 | 3 | 14 | Misses live article/repo screenshots and custom typography motion graphics. |
+| AI Image Generation per segment | 2 | 2 | 4 | 2 | 10 | High latency and per-image API cost before the Zero-Dollar Gate. |

@@ -11,20 +11,73 @@ import httpx
 DEFAULT_VOICESTUDIO_BASE_URL = "http://host.docker.internal:3900"
 
 
+DEFAULT_TECH_PHONETICS: dict[str, str] = {
+    "API": "A P I",
+    "APIs": "A P I s",
+    "GPU": "G P U",
+    "GPUs": "G P U s",
+    "CPU": "C P U",
+    "LLM": "L L M",
+    "LLMs": "L L M s",
+    "CLI": "C L I",
+    "SDK": "S D K",
+    "UI": "U I",
+    "UX": "U X",
+    "AI": "A I",
+    "TTS": "T T S",
+    "STT": "S T T",
+    "RAG": "rag",
+    "MCP": "M C P",
+    "JSON": "jay-son",
+    "YAML": "yam-ul",
+    "SQL": "sequel",
+    "HTTP": "H T T P",
+    "HTTPS": "H T T P S",
+    "URL": "U R L",
+    "URLs": "U R L s",
+    "VRAM": "V ram",
+    "CUDA": "koo-dah",
+    "FFmpeg": "F F mpeg",
+}
+
+
 def apply_pronunciation_overrides(
     text: str,
     phonetic_dictionary: dict[str, str] | None,
 ) -> str:
-    """Apply creator-specific phonetic dictionary rules before TTS synthesis."""
-    if not text or not phonetic_dictionary:
+    """Deterministically normalize TTS text and apply creator-specific phonetic rules."""
+    if not text:
         return text
 
-    result = text
-    for token, phonetic in phonetic_dictionary.items():
+    result = text.strip()
+    result = re.sub(r"[*_`#]+", "", result)
+    result = result.replace("—", ", ").replace("–", ", ").replace("--", ", ")
+
+    custom = phonetic_dictionary or {}
+    custom_lower = {k.lower() for k in custom if k}
+
+    for token, phonetic in custom.items():
         if not token or not phonetic:
             continue
         pattern = re.compile(rf"\b{re.escape(token)}\b", re.IGNORECASE)
         result = pattern.sub(phonetic, result)
+
+    for token, phonetic in DEFAULT_TECH_PHONETICS.items():
+        if token.lower() in custom_lower:
+            continue
+        pattern = re.compile(rf"\b{re.escape(token)}\b")
+        result = pattern.sub(phonetic, result)
+
+    result = re.sub(r"\$(\d+(?:\.\d+)?)\s*[kK]\b", r"\1 thousand dollars", result)
+    result = re.sub(r"\$(\d+(?:\.\d+)?)\s*[mM]\b", r"\1 million dollars", result)
+    result = re.sub(r"\$(\d+(?:\.\d+)?)\b", r"\1 dollars", result)
+    result = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"\1 percent", result)
+    result = re.sub(r"\b(\d+(?:\.\d+)?)[xX]\b", r"\1 times", result)
+    result = re.sub(r"\b(\d+)ms\b", r"\1 milliseconds", result, flags=re.IGNORECASE)
+    result = re.sub(r"\b(\d+)h\b", r"\1 hours", result, flags=re.IGNORECASE)
+    result = re.sub(r"\bvs\.?\b", "versus", result, flags=re.IGNORECASE)
+    result = re.sub(r"\s+([,.!?])", r"\1", result)
+    result = re.sub(r"\s{2,}", " ", result).strip()
     return result
 
 

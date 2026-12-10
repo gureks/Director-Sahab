@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.tables import Creator, FeedbackEvent, ProductionJob, ScriptRevision, TopicSeed
 from app.services.llm_client import invoke_stateless_llm
+from app.services.phonetic_normalizer import normalize_tts_script
 
 SCRIPT_SCHEMA = {
     "type": "object",
@@ -33,14 +34,39 @@ DEFAULT_FRAMEWORKS = ["Contrarian Benchmark", "Curiosity Gap", "48h Urgency Delt
 
 
 def apply_phonetic_dictionary(text: str, phonetic_dict: dict[str, str]) -> str:
-    """Deterministically replace tokens with creator-specific phonetic spellings."""
-    result = text
-    for token, phonetic in phonetic_dict.items():
-        if not token or not phonetic:
-            continue
-        pattern = re.compile(rf"\b{re.escape(token)}\b", re.IGNORECASE)
-        result = pattern.sub(phonetic, result)
-    return result
+    """Deterministically normalize TTS text and apply creator-specific phonetic overrides."""
+    return normalize_tts_script(text, phonetic_dict)
+
+
+def format_persona_context(creator: Creator) -> str:
+    """Build a structured persona conditioning block from Creator.persona_profile."""
+    p = creator.persona_profile or {}
+    if not isinstance(p, dict) or not p:
+        return ""
+    lines: list[str] = []
+    for key, label in [
+        ("role", "Role"),
+        ("positioning", "Positioning"),
+        ("mission", "Mission"),
+        ("target_audience", "Target Audience"),
+        ("pacing_cadence", "Pacing & Cadence"),
+        ("tone_across_situations", "Situational Tone"),
+        ("hook_formula", "Hook Formula"),
+        ("engagement_question", "Engagement Question"),
+    ]:
+        val = p.get(key)
+        if val:
+            lines.append(f"{label}: {val}")
+    for key, label in [
+        ("voice_attributes", "Voice Attributes"),
+        ("catchphrases", "Catchphrases (weave naturally when fitting)"),
+        ("frequent_vocabulary", "Preferred Vocabulary"),
+        ("taboo_words", "STRICTLY BANNED TABOO WORDS (NEVER USE)"),
+    ]:
+        vals = p.get(key)
+        if isinstance(vals, list) and vals:
+            lines.append(f"{label}: {', '.join(str(v) for v in vals if v)}")
+    return "\n".join(lines)
 
 
 async def generate_script_revision(
@@ -122,9 +148,11 @@ async def generate_script_revision(
             + " ".join(seed.extracted_facts.get("facts", [])[:2])
         ).strip() or f"Breakdown of {seed.title}."
     else:
+        persona_block = format_persona_context(creator)
         prompt = (
             f"Creator persona: {creator.display_name} ({creator.handle})\n"
             f"Brand voice: {creator.brand_voice_prompt}\n"
+            f"{persona_block}\n"
             f"Topic: {seed.title}\n"
             f"Facts: {seed.extracted_facts.get('facts', [])}\n"
             f"48h Delta-Proof: {seed.delta_proof.get('delta_48h_metric', '')}\n"

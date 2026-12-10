@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Trash2, Edit3, AlertTriangle } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { Plus, Trash2, Edit3, AlertTriangle, Upload, Sparkles } from "lucide-react";
+import { apiFetch, getApiBaseUrl } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,11 +10,29 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
+export interface PersonaProfile {
+  role?: string;
+  positioning?: string;
+  mission?: string;
+  target_audience?: string;
+  content_role?: string;
+  voice_attributes?: string[];
+  tone_across_situations?: string;
+  pacing_cadence?: string;
+  visual_styling?: string;
+  catchphrases?: string[];
+  frequent_vocabulary?: string[];
+  taboo_words?: string[];
+  hook_formula?: string;
+  engagement_question?: string;
+}
+
 export interface CreatorRecord {
   id: string;
   handle: string;
   display_name: string;
   brand_voice_prompt: string;
+  persona_profile?: PersonaProfile;
   phonetic_dictionary: Record<string, string>;
   default_speech_rate: string;
   voicestudio_voice_id: string;
@@ -37,6 +55,19 @@ interface FormState {
   speech_rate: number;
   looksText: string;
   phoneticPairs: Array<{ key: string; value: string }>;
+  role: string;
+  positioning: string;
+  mission: string;
+  target_audience: string;
+  voice_attributes_text: string;
+  tone_across_situations: string;
+  pacing_cadence: string;
+  visual_styling: string;
+  catchphrases_text: string;
+  frequent_vocabulary_text: string;
+  taboo_words_text: string;
+  hook_formula: string;
+  engagement_question: string;
 }
 
 const emptyForm = (): FormState => ({
@@ -48,6 +79,19 @@ const emptyForm = (): FormState => ({
   speech_rate: 1.15,
   looksText: "",
   phoneticPairs: [{ key: "NVIDIA", value: "en·vi·dee·aa" }],
+  role: "",
+  positioning: "",
+  mission: "",
+  target_audience: "",
+  voice_attributes_text: "",
+  tone_across_situations: "",
+  pacing_cadence: "",
+  visual_styling: "",
+  catchphrases_text: "",
+  frequent_vocabulary_text: "",
+  taboo_words_text: "",
+  hook_formula: "",
+  engagement_question: "",
 });
 
 export function CreatorStudioClient({
@@ -59,9 +103,82 @@ export function CreatorStudioClient({
   const [form, setForm] = useState<FormState | null>(() => (openNewByDefault ? emptyForm() : null));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [extractingMd, setExtractingMd] = useState(false);
+  const [mdInput, setMdInput] = useState("");
+
+  const applyParsedPersona = (parsed: {
+    persona_profile: PersonaProfile;
+    suggested_brand_voice_prompt: string;
+  }) => {
+    if (!form) return;
+    const p = parsed.persona_profile || {};
+    setForm({
+      ...form,
+      brand_voice_prompt: form.brand_voice_prompt || parsed.suggested_brand_voice_prompt || "",
+      role: p.role || form.role,
+      positioning: p.positioning || form.positioning,
+      mission: p.mission || form.mission,
+      target_audience: p.target_audience || form.target_audience,
+      voice_attributes_text: (p.voice_attributes || []).join("\n") || form.voice_attributes_text,
+      tone_across_situations: p.tone_across_situations || form.tone_across_situations,
+      pacing_cadence: p.pacing_cadence || form.pacing_cadence,
+      visual_styling: p.visual_styling || form.visual_styling,
+      catchphrases_text: (p.catchphrases || []).join("\n") || form.catchphrases_text,
+      frequent_vocabulary_text: (p.frequent_vocabulary || []).join(", ") || form.frequent_vocabulary_text,
+      taboo_words_text: (p.taboo_words || []).join(", ") || form.taboo_words_text,
+      hook_formula: p.hook_formula || form.hook_formula,
+      engagement_question: p.engagement_question || form.engagement_question,
+    });
+  };
+
+  const handleExtractMarkdownText = async () => {
+    if (!mdInput.trim()) return;
+    setExtractingMd(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ persona_profile: PersonaProfile; suggested_brand_voice_prompt: string }>(
+        "/api/v1/creators/parse-persona-md",
+        accessToken,
+        { method: "POST", body: JSON.stringify({ markdown: mdInput }) }
+      );
+      applyParsedPersona(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to extract persona markdown");
+    } finally {
+      setExtractingMd(false);
+    }
+  };
+
+  const handleUploadMarkdownFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setExtractingMd(true);
+    setError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`${getApiBaseUrl()}/api/v1/creators/parse-persona-file`, {
+        method: "POST",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: formData,
+      });
+      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+      const data = (await res.json()) as {
+        persona_profile: PersonaProfile;
+        suggested_brand_voice_prompt: string;
+      };
+      applyParsedPersona(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to upload persona file");
+    } finally {
+      setExtractingMd(false);
+      e.target.value = "";
+    }
+  };
 
   const openEdit = (c: CreatorRecord) => {
     const pairs = Object.entries(c.phonetic_dictionary || {}).map(([key, value]) => ({ key, value }));
+    const p = c.persona_profile || {};
     setForm({
       id: c.id,
       handle: c.handle,
@@ -71,6 +188,19 @@ export function CreatorStudioClient({
       speech_rate: Number(c.default_speech_rate) || 1.15,
       looksText: (c.heygen_look_pool || []).join("\n"),
       phoneticPairs: pairs.length > 0 ? pairs : [{ key: "", value: "" }],
+      role: p.role || "",
+      positioning: p.positioning || "",
+      mission: p.mission || "",
+      target_audience: p.target_audience || "",
+      voice_attributes_text: (p.voice_attributes || []).join("\n"),
+      tone_across_situations: p.tone_across_situations || "",
+      pacing_cadence: p.pacing_cadence || "",
+      visual_styling: p.visual_styling || "",
+      catchphrases_text: (p.catchphrases || []).join("\n"),
+      frequent_vocabulary_text: (p.frequent_vocabulary || []).join(", "),
+      taboo_words_text: (p.taboo_words || []).join(", "),
+      hook_formula: p.hook_formula || "",
+      engagement_question: p.engagement_question || "",
     });
     setError(null);
   };
@@ -97,6 +227,17 @@ export function CreatorStudioClient({
       }
     }
 
+    const splitLines = (raw: string) =>
+      raw
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    const splitCsv = (raw: string) =>
+      raw
+        .split(/,|\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
     const payload = {
       handle: form.handle.trim(),
       display_name: form.display_name.trim(),
@@ -105,6 +246,21 @@ export function CreatorStudioClient({
       default_speech_rate: form.speech_rate.toFixed(2),
       heygen_look_pool: looks,
       phonetic_dictionary: phoneticDict,
+      persona_profile: {
+        role: form.role.trim(),
+        positioning: form.positioning.trim(),
+        mission: form.mission.trim(),
+        target_audience: form.target_audience.trim(),
+        voice_attributes: splitLines(form.voice_attributes_text),
+        tone_across_situations: form.tone_across_situations.trim(),
+        pacing_cadence: form.pacing_cadence.trim(),
+        visual_styling: form.visual_styling.trim(),
+        catchphrases: splitLines(form.catchphrases_text),
+        frequent_vocabulary: splitCsv(form.frequent_vocabulary_text),
+        taboo_words: splitCsv(form.taboo_words_text),
+        hook_formula: form.hook_formula.trim(),
+        engagement_question: form.engagement_question.trim(),
+      },
     };
 
     setSaving(true);
@@ -207,6 +363,163 @@ export function CreatorStudioClient({
                   onChange={(e) => setForm({ ...form, brand_voice_prompt: e.target.value })}
                   required
                 />
+              </div>
+
+              <div className="space-y-3 rounded-lg border border-border bg-secondary/20 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <Label className="text-sm font-semibold">Persona Guideline Extractor (BL-005)</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Upload a <code>.md</code> persona file or paste guidelines to auto-fill tone, lexicon, and taboo rules.
+                    </p>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{extractingMd ? "Parsing..." : "Upload .md"}</span>
+                    <input
+                      type="file"
+                      accept=".md,.txt,text/markdown,text/plain"
+                      className="hidden"
+                      onChange={handleUploadMarkdownFile}
+                      disabled={extractingMd}
+                    />
+                  </label>
+                </div>
+                <div className="flex gap-2">
+                  <Textarea
+                    rows={2}
+                    placeholder="Or paste persona Markdown here and click Extract..."
+                    value={mdInput}
+                    onChange={(e) => setMdInput(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={extractingMd || !mdInput.trim()}
+                    onClick={handleExtractMarkdownText}
+                  >
+                    <Sparkles className="mr-1 h-3.5 w-3.5" />
+                    Extract
+                  </Button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_role">Role</Label>
+                    <Input
+                      id="persona_role"
+                      value={form.role}
+                      onChange={(e) => setForm({ ...form, role: e.target.value })}
+                      placeholder="The Pragmatic Realist / Chief Architect"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_positioning">Positioning</Label>
+                    <Input
+                      id="persona_positioning"
+                      value={form.positioning}
+                      onChange={(e) => setForm({ ...form, positioning: e.target.value })}
+                      placeholder="High authority, zero-hype, unit economics..."
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_pacing">Pacing & Cadence</Label>
+                    <Input
+                      id="persona_pacing"
+                      value={form.pacing_cadence}
+                      onChange={(e) => setForm({ ...form, pacing_cadence: e.target.value })}
+                      placeholder="Short declarative sentences, steady cadence"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_visual">Visual Styling (optional)</Label>
+                    <Input
+                      id="persona_visual"
+                      value={form.visual_styling}
+                      onChange={(e) => setForm({ ...form, visual_styling: e.target.value })}
+                      placeholder="Terminal screens, dark-mode diagrams"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_catchphrases">Catchphrases (one per line)</Label>
+                    <Textarea
+                      id="persona_catchphrases"
+                      rows={2}
+                      value={form.catchphrases_text}
+                      onChange={(e) => setForm({ ...form, catchphrases_text: e.target.value })}
+                      placeholder="Strip away the demo...&#10;Here's the unit cost."
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_taboo">Taboo Words (comma-separated, strictly banned)</Label>
+                    <Textarea
+                      id="persona_taboo"
+                      rows={2}
+                      value={form.taboo_words_text}
+                      onChange={(e) => setForm({ ...form, taboo_words_text: e.target.value })}
+                      placeholder="Game-changer, Insane, Revolutionary, Magic"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_vocab">Frequent Vocabulary (optional, comma-separated)</Label>
+                    <Input
+                      id="persona_vocab"
+                      value={form.frequent_vocabulary_text}
+                      onChange={(e) => setForm({ ...form, frequent_vocabulary_text: e.target.value })}
+                      placeholder="Latency, overhead, deterministic, throughput"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_hook_formula">Hook Formula (optional)</Label>
+                    <Input
+                      id="persona_hook_formula"
+                      value={form.hook_formula}
+                      onChange={(e) => setForm({ ...form, hook_formula: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label htmlFor="persona_voice_attrs">Voice Attributes (optional, one per line)</Label>
+                    <Textarea
+                      id="persona_voice_attrs"
+                      rows={2}
+                      value={form.voice_attributes_text}
+                      onChange={(e) => setForm({ ...form, voice_attributes_text: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label htmlFor="persona_tone_situations">Tone Across Situations (optional)</Label>
+                    <Input
+                      id="persona_tone_situations"
+                      value={form.tone_across_situations}
+                      onChange={(e) => setForm({ ...form, tone_across_situations: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_mission">Mission (optional)</Label>
+                    <Input
+                      id="persona_mission"
+                      value={form.mission}
+                      onChange={(e) => setForm({ ...form, mission: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="persona_audience">Target Audience (optional)</Label>
+                    <Input
+                      id="persona_audience"
+                      value={form.target_audience}
+                      onChange={(e) => setForm({ ...form, target_audience: e.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label htmlFor="persona_engagement">Engagement Question (optional)</Label>
+                    <Input
+                      id="persona_engagement"
+                      value={form.engagement_question}
+                      onChange={(e) => setForm({ ...form, engagement_question: e.target.value })}
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">

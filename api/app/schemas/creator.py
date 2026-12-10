@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -9,6 +10,7 @@ class CreatorBase(BaseModel):
     handle: str = Field(..., min_length=2, max_length=64)
     display_name: str = Field(..., min_length=1, max_length=100)
     brand_voice_prompt: str = Field(..., min_length=1)
+    persona_profile: dict[str, Any] = Field(default_factory=dict)
     phonetic_dictionary: dict[str, str] = Field(default_factory=dict)
     default_speech_rate: Decimal = Field(default=Decimal("1.15"), ge=Decimal("0.70"), le=Decimal("2.00"))
     voicestudio_voice_id: str = Field(..., min_length=1)
@@ -33,6 +35,7 @@ class CreatorUpdate(BaseModel):
     handle: str | None = Field(default=None, min_length=2, max_length=64)
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
     brand_voice_prompt: str | None = Field(default=None, min_length=1)
+    persona_profile: dict[str, Any] | None = None
     phonetic_dictionary: dict[str, str] | None = None
     default_speech_rate: Decimal | None = Field(default=None, ge=Decimal("0.70"), le=Decimal("2.00"))
     voicestudio_voice_id: str | None = Field(default=None, min_length=1)
@@ -58,3 +61,12 @@ class CreatorOut(CreatorBase):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class PersonaMarkdownRequest(BaseModel):
+    markdown: str = Field(..., min_length=1)
+
+
+class PersonaMarkdownResponse(BaseModel):
+    persona_profile: dict[str, Any]
+    suggested_brand_voice_prompt: str

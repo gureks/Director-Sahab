@@ -1,13 +1,20 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.security import AuthContext, get_auth_context
 from app.models.tables import Creator
-from app.schemas.creator import CreatorCreate, CreatorOut, CreatorUpdate
+from app.schemas.creator import (
+    CreatorCreate,
+    CreatorOut,
+    CreatorUpdate,
+    PersonaMarkdownRequest,
+    PersonaMarkdownResponse,
+)
+from app.services.persona_extractor import parse_persona_markdown
 
 router = APIRouter(prefix="/creators", tags=["creators"])
 
@@ -38,6 +45,7 @@ async def create_creator(
         handle=payload.handle,
         display_name=payload.display_name,
         brand_voice_prompt=payload.brand_voice_prompt,
+        persona_profile=payload.persona_profile,
         phonetic_dictionary=payload.phonetic_dictionary,
         default_speech_rate=payload.default_speech_rate,
         voicestudio_voice_id=payload.voicestudio_voice_id,
@@ -92,3 +100,31 @@ async def delete_creator(
 
     await db.delete(creator)
     await db.commit()
+
+
+@router.post("/parse-persona-md", response_model=PersonaMarkdownResponse)
+async def parse_persona_md_endpoint(
+    payload: PersonaMarkdownRequest,
+    auth: AuthContext = Depends(get_auth_context),
+) -> PersonaMarkdownResponse:
+    """Extract structured Creator persona fields from raw Markdown guidelines (BL-005)."""
+    parsed = parse_persona_markdown(payload.markdown)
+    return PersonaMarkdownResponse(**parsed)
+
+
+@router.post("/parse-persona-file", response_model=PersonaMarkdownResponse)
+async def parse_persona_file_endpoint(
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_auth_context),
+) -> PersonaMarkdownResponse:
+    """Extract structured Creator persona fields from an uploaded .md file (BL-005)."""
+    raw_bytes = await file.read()
+    try:
+        markdown_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file must be UTF-8 encoded Markdown/text.",
+        ) from exc
+    parsed = parse_persona_markdown(markdown_text)
+    return PersonaMarkdownResponse(**parsed)
