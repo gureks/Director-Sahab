@@ -1,9 +1,12 @@
 import asyncio
+import os
 import statistics
 from typing import Any
 from urllib.parse import urlparse
 
 from yt_dlp import YoutubeDL
+
+from app.core.config import settings
 
 
 def _normalize_profile_url(profile_url: str) -> tuple[str, list[str]]:
@@ -18,69 +21,78 @@ def _normalize_profile_url(profile_url: str) -> tuple[str, list[str]]:
         return url, steps
 
     if ("youtube.com" in host or "youtu.be" in host) and not any(
-        seg in parsed.path.lower() for seg in ("/shorts", "/videos", "/streams", "/playlist")
+        seg in parsed.path.lower() for seg in ("/shorts", "/streams", "/playlist")
     ):
-        normalized = url.rstrip("/") + "/shorts"
-        steps.append(f"Normalized YouTube channel URL to Shorts tab: {normalized}")
+        base = url.rstrip("/")
+        if base.endswith("/videos"):
+            base = base[: -len("/videos")]
+        normalized = base + "/shorts"
+        steps.append(f"Normalized YouTube URL to Shorts feed: {normalized}")
         return normalized, steps
 
-    steps.append(f"Using target URL: {url}")
+    steps.append(f"Using Shorts target URL: {url}")
     return url, steps
 
 
 def _fetch_channel_entries_sync(profile_url: str, sample_size: int) -> tuple[str, list[dict[str, Any]], list[str]]:
     target_url, steps = _normalize_profile_url(profile_url)
-    if "instagram.com" in target_url.lower():
+    is_ig = "instagram.com" in target_url.lower()
+    cookies_path = settings.YTDLP_COOKIES_FILE.strip()
+    has_cookies = bool(cookies_path and os.path.exists(cookies_path))
+
+    if is_ig and not has_cookies:
         raise ValueError(
-            "Instagram profile scraping requires authenticated session cookies and is blocked anonymously. "
-            "Use a YouTube channel/Shorts URL (e.g. https://www.youtube.com/@mkbhd/shorts) for Outlier Analysis, "
-            "or paste a single Reel URL in Idea Intake (Direct Link Remix)."
+            "Instagram profile scraping requires session cookies (YTDLP_COOKIES_FILE in .env). "
+            "Export Instagram cookies.txt via your browser, mount it in .env, or use a YouTube Shorts URL."
         )
 
-    opts = {
+    opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
         "extract_flat": "in_playlist",
         "playlistend": sample_size,
         "ignoreerrors": True,
     }
+    if has_cookies:
+        opts["cookiefile"] = cookies_path
+        steps.append("Loaded YTDLP_COOKIES_FILE for authenticated extraction")
+
     with YoutubeDL(opts) as ydl:
         info = ydl.extract_info(target_url, download=False) or {}
 
     entries = [e for e in (info.get("entries") or []) if isinstance(e, dict)]
 
-    # If YouTube returned channel tabs (e.g. Videos/Shorts/Live), pick Shorts or Videos tab
-    if entries and all(e.get("_type") in ("playlist", "url") and not e.get("view_count") for e in entries[:3]):
+    # Only recurse if yt-dlp returned channel playlist tabs (NOT individual _type == 'url' Shorts)
+    if entries and all(e.get("_type") == "playlist" for e in entries[:3]):
         tab = next((e for e in entries if "shorts" in str(e.get("url", "")).lower()), entries[0])
         tab_url = tab.get("url")
         if tab_url:
-            steps.append(f"Resolved channel tab -> {tab_url}")
+            steps.append(f"Resolved Shorts tab -> {tab_url}")
             with YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(str(tab_url), download=False) or {}
             entries = [e for e in (info.get("entries") or []) if isinstance(e, dict)]
 
-    # Fallback to /videos if /shorts was empty
-    if not entries and target_url.endswith("/shorts"):
-        fallback_url = target_url[: -len("/shorts")] + "/videos"
-        steps.append(f"No Shorts found; falling back to {fallback_url}")
-        with YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(fallback_url, download=False) or {}
-        entries = [e for e in (info.get("entries") or []) if isinstance(e, dict)]
-
     # Enrich missing view_count entries (capped to sample_size)
     enriched: list[dict[str, Any]] = []
-    detail_opts = {"quiet": True, "no_warnings": True, "ignoreerrors": True}
+    detail_opts: dict[str, Any] = {"quiet": True, "no_warnings": True, "ignoreerrors": True}
+    if has_cookies:
+        detail_opts["cookiefile"] = cookies_path
+
     with YoutubeDL(detail_opts) as detail_ydl:
         for e in entries[:sample_size]:
             if e.get("view_count") is None and (e.get("url") or e.get("id")):
-                vurl = e.get("url") or f"https://www.youtube.com/watch?v={e['id']}"
+                vurl = e.get("url") or f"https://www.youtube.com/shorts/{e['id']}"
                 full = detail_ydl.extract_info(str(vurl), download=False) or {}
                 if full:
                     e = {**e, **full}
-            enriched.append(e)
+            # Keep Shorts focus (<= 90s or /shorts/ URL or unknown duration from /shorts tab)
+            dur = int(e.get("duration") or 0)
+            url_str = str(e.get("url") or e.get("webpage_url") or "")
+            if dur == 0 or dur <= 90 or "/shorts/" in url_str:
+                enriched.append(e)
 
     handle = info.get("uploader_id") or info.get("channel") or info.get("title") or profile_url
-    steps.append(f"Fetched {len(enriched)} uploads for {handle}")
+    steps.append(f"Fetched {len(enriched)} Shorts for {handle}")
     return str(handle), enriched, steps
 
 
@@ -88,16 +100,16 @@ async def analyze_creator_outliers(
     profile_url: str,
     sample_size: int = 20,
 ) -> dict[str, Any]:
-    """Fetch last N uploads via yt-dlp, compute median views, and classify >=3x outliers."""
+    """Fetch last N Shorts via yt-dlp, compute median views, and classify >=3x outliers."""
     fetched = await asyncio.to_thread(_fetch_channel_entries_sync, profile_url, sample_size)
     if len(fetched) == 2:
-        handle, entries = fetched  # backwards-compatible with 2-tuple test mocks
-        steps = [f"Fetched {len(entries)} uploads for {handle}"]
+        handle, entries = fetched
+        steps = [f"Fetched {len(entries)} Shorts for {handle}"]
     else:
         handle, entries, steps = fetched
 
     if not entries:
-        raise ValueError("No videos found for this creator profile URL.")
+        raise ValueError("No Shorts found for this creator profile URL.")
 
     view_counts = [int(e.get("view_count") or 0) for e in entries]
     median_views = int(statistics.median(view_counts)) if view_counts else 0
@@ -111,12 +123,13 @@ async def analyze_creator_outliers(
     for entry in entries:
         views = int(entry.get("view_count") or 0)
         multiplier = round(views / median_views, 2) if median_views > 0 else 0.0
-        title = str(entry.get("title") or "Untitled Video")
+        title = str(entry.get("title") or "Untitled Short")
         vid_id = str(entry.get("id") or "")
         url = entry.get("url") or entry.get("webpage_url") or profile_url
         if vid_id and not str(url).startswith("http"):
-            url = f"https://www.youtube.com/watch?v={vid_id}"
+            url = f"https://www.youtube.com/shorts/{vid_id}"
 
+        embed_url = f"https://www.youtube.com/embed/{vid_id}" if vid_id and "youtube" in str(url).lower() else None
         duration_sec = int(entry.get("duration") or 0)
         is_outlier = views >= threshold_views
 
@@ -129,10 +142,10 @@ async def analyze_creator_outliers(
             drop_reason = f"{multiplier}x median views (below 3.0x outlier threshold of {threshold_views:,})"
             dropped += 1
 
-        hook_formula = f"Curiosity/Contrast Hook: '{title[:65]}'"
+        hook_formula = f"Short Hook Pattern: '{title[:70]}'"
         summary = (
-            f"Views: {views:,} ({multiplier}x median). "
-            + ("Outlier candidate ready for Delta-Proof remix." if is_outlier else f"Dropped: {drop_reason}")
+            f"Views: {views:,} ({multiplier}x median, {duration_sec}s). "
+            + ("Outlier Short ready for Delta-Proof remix." if is_outlier else f"Dropped: {drop_reason}")
         )
 
         analyzed_videos.append(
@@ -140,6 +153,7 @@ async def analyze_creator_outliers(
                 "video_id": vid_id,
                 "title": title,
                 "url": str(url),
+                "embed_url": embed_url,
                 "views": views,
                 "multiplier": multiplier,
                 "duration_sec": duration_sec,
@@ -152,7 +166,7 @@ async def analyze_creator_outliers(
         )
 
     analyzed_videos.sort(key=lambda v: v["views"], reverse=True)
-    steps.append(f"Classified {shortlisted} shortlisted outliers and {dropped} dropped videos")
+    steps.append(f"Classified {shortlisted} shortlisted Shorts and {dropped} dropped Shorts")
 
     return {
         "creator_profile_url": profile_url,

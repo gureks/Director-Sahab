@@ -1,6 +1,7 @@
 pyproject.toml
 app/main.py
 app/api/v1/auth.py
+app/api/v1/connectors.py
 app/api/v1/creators.py
 app/api/v1/ledger.py
 app/core/config.py
@@ -11,8 +12,11 @@ app/models/__init__.py
 app/models/base.py
 app/models/tables.py
 app/schemas/auth.py
+app/schemas/connector.py
 app/schemas/creator.py
 app/schemas/ledger.py
+app/services/connectors.py
+app/services/cost_ledger.py
 app/services/llm_client.py
 director_sahab_api.egg-info/PKG-INFO
 director_sahab_api.egg-info/SOURCES.txt
@@ -20,5 +24,6 @@ director_sahab_api.egg-info/dependency_links.txt
 director_sahab_api.egg-info/requires.txt
 director_sahab_api.egg-info/top_level.txt
 tests/test_auth.py
+tests/test_connectors.py
 tests/test_creators.py
 tests/test_llm_ledger.py

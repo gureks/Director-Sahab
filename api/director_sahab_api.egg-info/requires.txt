@@ -9,6 +9,9 @@ pyjwt>=2.10.0
 bcrypt>=4.2.0
 httpx>=0.28.0
 arq>=0.26.1
+feedparser>=6.0.11
+trafilatura>=2.0.0
+yt-dlp>=2025.1.15
 
 [dev]
 pytest>=8.3.0

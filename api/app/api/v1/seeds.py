@@ -1,4 +1,6 @@
+import asyncio
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -8,13 +10,17 @@ from app.core.db import get_db
 from app.core.security import AuthContext, get_auth_context
 from app.models.tables import Creator, FeedbackEvent, ProductionJob, ScriptRevision, TopicSeed
 from app.schemas.seed import (
+    HookApproveRequest,
     JobDetailOut,
+    JobUpdateRequest,
     ProductionJobOut,
     SeedIngestRequest,
     SeedIngestResponse,
     TopicSeedOut,
 )
+from app.services.auto_pipeline import publish_notification, run_auto_pipeline_to_voice_audition
 from app.services.ingestion import ingest_topic_seed_and_fanout
+from app.services.memory_service import record_preference_memory
 
 router = APIRouter(prefix="/seeds", tags=["seeds"])
 
@@ -39,6 +45,18 @@ async def ingest_seed(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    job_ids = [job.id for job, _ in jobs_with_handles]
+    if payload.run_in_background and job_ids:
+        await publish_notification(
+            workspace_id=auth.workspace_id,
+            level="info",
+            title="Remix Queued",
+            message=f"Fanned out {len(job_ids)} job(s) for '{seed.title}'. Auto-advancing to Voice Audition...",
+            job_id=job_ids[0],
+            stage="IDEA_INBOX",
+        )
+        asyncio.create_task(run_auto_pipeline_to_voice_audition(job_ids, auth.workspace_id))
+
     return SeedIngestResponse(
         topic_seed=TopicSeedOut.model_validate(seed),
         jobs=[
@@ -52,6 +70,8 @@ async def ingest_seed(
                 stage=job.stage,
                 active_revision=job.active_revision,
                 selected_hook_index=job.selected_hook_index,
+                speech_rate_override=float(job.speech_rate_override) if job.speech_rate_override else None,
+                artifacts=job.artifacts or {},
                 created_at=job.created_at,
             )
             for job, handle in jobs_with_handles
@@ -143,6 +163,8 @@ async def get_job_detail(
             stage=job.stage,
             active_revision=job.active_revision,
             selected_hook_index=job.selected_hook_index,
+            speech_rate_override=float(job.speech_rate_override) if job.speech_rate_override else None,
+            artifacts=job.artifacts or {},
             created_at=job.created_at,
         ),
         topic_seed=TopicSeedOut.model_validate(seed),
@@ -168,4 +190,105 @@ async def get_job_detail(
             }
             for f in fbs
         ],
+    )
+
+
+@router.patch("/jobs/{job_id}", response_model=ProductionJobOut)
+async def update_job_details(
+    job_id: uuid.UUID,
+    payload: JobUpdateRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> ProductionJobOut:
+    """Edit job details (topic title, speech rate override, selected hook)."""
+    stmt = (
+        select(ProductionJob, Creator.handle, TopicSeed)
+        .join(Creator, Creator.id == ProductionJob.creator_id)
+        .join(TopicSeed, TopicSeed.id == ProductionJob.topic_seed_id)
+        .where(ProductionJob.id == job_id, ProductionJob.workspace_id == auth.workspace_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ProductionJob not found")
+
+    job, handle, seed = row
+    if payload.topic_title is not None:
+        seed.title = payload.topic_title.strip()
+    if payload.speech_rate_override is not None:
+        job.speech_rate_override = Decimal(str(payload.speech_rate_override))
+    if payload.selected_hook_index is not None:
+        job.selected_hook_index = payload.selected_hook_index
+
+    await db.commit()
+    await db.refresh(job)
+    return ProductionJobOut(
+        id=job.id,
+        workspace_id=job.workspace_id,
+        topic_seed_id=job.topic_seed_id,
+        creator_id=job.creator_id,
+        creator_handle=handle,
+        topic_title=seed.title,
+        stage=job.stage,
+        active_revision=job.active_revision,
+        selected_hook_index=job.selected_hook_index,
+        speech_rate_override=float(job.speech_rate_override) if job.speech_rate_override else None,
+        artifacts=job.artifacts or {},
+        created_at=job.created_at,
+    )
+
+
+@router.post("/jobs/{job_id}/approve-hook", response_model=ProductionJobOut)
+async def approve_hook_and_advance(
+    job_id: uuid.UUID,
+    payload: HookApproveRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> ProductionJobOut:
+    """Approve winning hook (1, 2, or 3) at Voice Audition and advance to Storyboard & Visuals."""
+    stmt = (
+        select(ProductionJob, Creator.handle, TopicSeed.title)
+        .join(Creator, Creator.id == ProductionJob.creator_id)
+        .join(TopicSeed, TopicSeed.id == ProductionJob.topic_seed_id)
+        .where(ProductionJob.id == job_id, ProductionJob.workspace_id == auth.workspace_id)
+    )
+    row = (await db.execute(stmt)).first()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="ProductionJob not found")
+
+    job, handle, title = row
+    job.selected_hook_index = payload.hook_index
+    job.stage = "STORYBOARD_VISUALS"
+    await record_preference_memory(
+        db=db,
+        job_id=job.id,
+        creator_id=job.creator_id,
+        stage="VOICE_AUDITION",
+        swipe_direction="right",
+        reason_or_note=f"Approved Hook {payload.hook_index}",
+    )
+    await db.commit()
+    await db.refresh(job)
+
+    await publish_notification(
+        workspace_id=auth.workspace_id,
+        level="success",
+        title="Hook Approved",
+        message=f"{handle}: Hook {payload.hook_index} approved. Moved to Storyboard & Visuals.",
+        job_id=job.id,
+        stage=job.stage,
+    )
+
+    return ProductionJobOut(
+        id=job.id,
+        workspace_id=job.workspace_id,
+        topic_seed_id=job.topic_seed_id,
+        creator_id=job.creator_id,
+        creator_handle=handle,
+        topic_title=title,
+        stage=job.stage,
+        active_revision=job.active_revision,
+        selected_hook_index=job.selected_hook_index,
+        speech_rate_override=float(job.speech_rate_override) if job.speech_rate_override else None,
+        artifacts=job.artifacts or {},
+        created_at=job.created_at,
     )

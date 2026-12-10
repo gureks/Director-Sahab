@@ -13,6 +13,7 @@ class SeedIngestRequest(BaseModel):
     title: str | None = None
     raw_text: str | None = None
     creator_ids: list[uuid.UUID] = Field(..., min_length=1)
+    run_in_background: bool = False
 
 
 class ProductionJobOut(BaseModel):
@@ -25,9 +26,21 @@ class ProductionJobOut(BaseModel):
     stage: str
     active_revision: int
     selected_hook_index: int | None
+    speech_rate_override: float | None = None
+    artifacts: dict = Field(default_factory=dict)
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class JobUpdateRequest(BaseModel):
+    topic_title: str | None = None
+    speech_rate_override: float | None = Field(default=None, ge=0.7, le=2.0)
+    selected_hook_index: int | None = Field(default=None, ge=1, le=3)
+
+
+class HookApproveRequest(BaseModel):
+    hook_index: int = Field(..., ge=1, le=3)
 
 
 class TopicSeedOut(BaseModel):

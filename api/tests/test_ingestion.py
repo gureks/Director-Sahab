@@ -77,3 +77,23 @@ async def test_seed_ingest_fanout_and_outlier_analysis(
     assert detail_resp.status_code == 200
     assert detail_resp.json()["job"]["id"] == job_id
     assert detail_resp.json()["topic_seed"]["title"] == "Blackwell Ultra Benchmark"
+
+    # Test PATCH /api/v1/seeds/jobs/{job_id} (edit job details)
+    patch_resp = await client.patch(
+        f"/api/v1/seeds/jobs/{job_id}",
+        headers=auth_headers,
+        json={"topic_title": "Blackwell Ultra Edited", "speech_rate_override": 1.25},
+    )
+    assert patch_resp.status_code == 200
+    assert patch_resp.json()["topic_title"] == "Blackwell Ultra Edited"
+    assert patch_resp.json()["speech_rate_override"] == 1.25
+
+    # Test POST /api/v1/seeds/jobs/{job_id}/approve-hook
+    approve_resp = await client.post(
+        f"/api/v1/seeds/jobs/{job_id}/approve-hook",
+        headers=auth_headers,
+        json={"hook_index": 2},
+    )
+    assert approve_resp.status_code == 200
+    assert approve_resp.json()["selected_hook_index"] == 2
+    assert approve_resp.json()["stage"] == "STORYBOARD_VISUALS"

@@ -14,6 +14,9 @@ Requires-Dist: pyjwt>=2.10.0
 Requires-Dist: bcrypt>=4.2.0
 Requires-Dist: httpx>=0.28.0
 Requires-Dist: arq>=0.26.1
+Requires-Dist: feedparser>=6.0.11
+Requires-Dist: trafilatura>=2.0.0
+Requires-Dist: yt-dlp>=2025.1.15
 Provides-Extra: dev
 Requires-Dist: pytest>=8.3.0; extra == "dev"
 Requires-Dist: pytest-asyncio>=0.24.0; extra == "dev"

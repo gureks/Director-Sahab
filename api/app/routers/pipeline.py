@@ -23,6 +23,7 @@ from app.models.tables import (
     TokenUsageLog,
     TopicSeed,
 )
+from app.services.auto_pipeline import subscribe_notifications
 from app.services.memory_service import get_creator_memory_summary, record_preference_memory
 
 router = APIRouter(prefix="/pipeline", tags=["pipeline"])
@@ -517,6 +518,31 @@ async def stream_pipeline_events(
 
     return StreamingResponse(
         event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+        },
+    )
+
+
+@router.get("/notifications/stream")
+async def stream_notifications(
+    request: Request,
+    auth: AuthContext = Depends(get_auth_context),
+) -> StreamingResponse:
+    """Stream realtime background job notifications for the active workspace."""
+
+    async def notif_generator():
+        yield f"event: connected\ndata: {json.dumps({'status': 'connected'})}\n\n"
+        async for evt in subscribe_notifications():
+            if await request.is_disconnected():
+                break
+            if evt.get("workspace_id") == str(auth.workspace_id):
+                yield f"event: notification\ndata: {json.dumps(evt)}\n\n"
+
+    return StreamingResponse(
+        notif_generator(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

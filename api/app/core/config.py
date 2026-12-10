@@ -33,6 +33,7 @@ class Settings(BaseSettings):
 
     VOICESTUDIO_BASE_URL: str = "http://host.docker.internal:3900"
     OMNIVOICE_API_KEY: str = ""
+    YTDLP_COOKIES_FILE: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
