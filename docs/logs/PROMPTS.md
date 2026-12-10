@@ -172,3 +172,24 @@
   - Updated `/jobs/[id]` to stay on the same job on hook approval, disable Approve Hook while `audio_status !== "ready"` ("Generating audio..."), and added a Right-Side Background Task Sub-Steps Drawer.
   - Added `ARCHIVED_REJECTED` Kanban bucket, Delete Job across Kanban/Tabular/Swipe/`/jobs/[id]`, rich semantic Badge colors, unified Outliers/Trends 4-card KPIs & sorting, and `BL-005` (`docs/examples/` persona extractor) in `docs/plan/BACKLOG.md`.
 - **Decisions Triggered:** Stay on same job on hook approval; disable hook approval until audio is ready; anomaly auto-recovery from missing script stage.
+
+## P-010
+- **Date/Time (IST):** 2026-12-10 21:25 IST
+- **Phase / Type:** Phase 3 Final UX, Pricing, Security & Effective-Stage Polish
+- **Prompt:**
+> 1. The side navigation should be fixed in the viewport, and the rest of the page scrollable. Currently it scrolls up as well.
+> 2. In individual job page, 48h Delta-Proof Fact Check should show the sources for verification. It should also show the root source from where the idea initiated.
+> 3. There's some misconfguration in token calculation, as my Google AI Studio dashboard shows Input tokens - 3.5 flash lite - 300k 3.6 flash - 14k and output tokens - 3.5 flash lite - 26.5k 3.6 flash - 2k. roughly 5Rs.
+> 4. I think all sensitive config.py variables should be sourced from env file itself and strictly not hard coded
+> 5. Individual job pages should also have a refresh button to update status like Kanban board view.
+> 6. Kanban view should also have a filter by creator option. Also individual card should have a border color based on status - error, processing, waiting for approval, approved, etc. The job status should what user action is expected and be placed in that particular step bucket; even if the next steps are processed but previous one requires approval then place it in the prev bucket, once approved skip and move the already exceuted steps directly to the pending next step or user action.
+> 7. In jobs page, add search by video title, creator, youtube url, and other parameters. Search should work on all table columns and other job parameters. Search should also work on all view formats.
+
+- **Outputs:**
+  - `api/app/core/config.py` + `api/tests/conftest.py`: removed hardcoded sensitive defaults (`DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`) so they load strictly from `.env` / environment; added test env defaults in `conftest.py`.
+  - `api/app/services/cost_ledger.py` + `api/app/services/llm_client.py`: added `thoughtsTokenCount` + `toolUsePromptTokenCount` accounting and updated `MODEL_RATES_USD_PER_1M` for `gemini-3.6-flash`, `gemini-3.5-flash`, `gemini-2.5-flash`, and `-lite` models; extracted `groundingChunks` into `grounding_sources`.
+  - `api/app/services/ingestion.py` + `api/app/routers/pipeline.py`: stored `grounding_sources` & `grounding_queries` in `delta_proof`, exposed `source_url` & `source_type` on `PipelineJobOut`, and added auto-skip in `_apply_transition` when subsequent artifacts/revisions already exist.
+  - `web/src/components/SidebarNav.tsx`: made desktop sidebar `md:sticky md:top-0 md:h-screen md:overflow-y-auto`.
+  - `web/src/components/JobDetailClient.tsx`: added Refresh button, Root Origin (`source_type` + `source_url`), and Verification Sources (`grounding_sources` + `grounding_queries`) in 48h Delta-Proof card.
+  - `web/src/components/pipeline/`: added universal Search + Creator filter across Kanban, Tabular, and Swipe views; added `getEffectiveStage` bucketing and `getKanbanCardBorderClass` status borders on Kanban cards.
+- **Decisions Triggered:** Strict env-only `Settings` fields for sensitive config; `getEffectiveStage` bucketing + auto-skip on approval.
