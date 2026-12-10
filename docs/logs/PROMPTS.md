@@ -208,5 +208,9 @@
 > Follow Stage 0 LOG → Stage 1 RESEARCH → Stage 2 PLAN → Stage 3 ASK first.
 > ...
 
-- **Outputs:** *(Pending Stage 3 approval & implementation)*
-- **Decisions Triggered:** *(Pending Stage 3 approval)*
+- **Outputs:**
+  - `api/`: `styles.py` (6 seeded `claude-animate-skills`, `SKILL.md`/CSS import, URL-to-Style extractor, ordered style stack), `segments.py` (timeline CRUD, alternative scenes/images, multipart upload), `heygen.py` (Hard Zero-Dollar Gate `403`/`409` + Avatar III + `$0.01/sec`), `example_personas` seeding (`22 passed`).
+  - `worker/`: `visuals/` (`waterfall.py` with 1–2s micro-pacing & `Unsplash -> Openverse -> Wikimedia -> Playwright highlight -> Blank`, `agentic_renderer.py` with HyperFrames/Remotion/`zachdfilms` local+Higgsfield, `vision_qa.py` midpoint FFmpeg + Gemini Vision QA, `segment_processor.py` `1080x960` crop/duration match), `compositor/` (`look_shuffler.py`, `heygen_client.py`, `ffmpeg_stitcher.py` `1080x1920` split-screen + kinetic `.ass` + dither + `-map_metadata -1`), Option B `worker/Dockerfile` (`18 passed`).
+  - `web/`: `/styles` Design Style Lab, draggable/resizable `TimelineEditor` with alternatives & drag-and-drop upload, `<AssetActions>` across all audio/video assets, `SidebarNav` overflow fix, latest-first collapsible `JobDetailClient` (`17 passed`, `next build` 12/12 routes).
+  - Live samples: Populated 3 existing jobs with 5 micro-paced 1.5s `TimelineSegment`s and rendered `1080x960` + `1080x1920` sample MP4s without calling live HeyGen APIs.
+- **Decisions Triggered:** DEC-011 (BL-005 Persona Extractor & TTS Normalizer), DEC-012 (Agentic HyperFrames+Remotion & Strict Visual Waterfall), DEC-013 (Worker Option B Dockerfile), DEC-014 (Configurable HeyGen Avatar III & Zero-Dollar Overnight Gate).
