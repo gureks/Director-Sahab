@@ -19,7 +19,11 @@ from app.schemas.seed import (
     SeedIngestResponse,
     TopicSeedOut,
 )
-from app.services.auto_pipeline import publish_notification, run_auto_pipeline_to_voice_audition
+from app.services.auto_pipeline import (
+    publish_notification,
+    run_auto_pipeline_to_voice_audition,
+    schedule_storyboard_visuals,
+)
 from app.services.ingestion import ingest_topic_seed_and_fanout
 from app.services.memory_service import record_preference_memory
 
@@ -222,6 +226,7 @@ async def update_job_details(
 
     await db.commit()
     await db.refresh(job)
+    schedule_storyboard_visuals(job.id, auth.workspace_id)
     return ProductionJobOut(
         id=job.id,
         workspace_id=job.workspace_id,
@@ -286,6 +291,7 @@ async def approve_hook_and_advance(
     )
     await db.commit()
     await db.refresh(job)
+    schedule_storyboard_visuals(job.id, auth.workspace_id)
 
     next_job_stmt = (
         select(ProductionJob.id)

@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 class CreatorBase(BaseModel):
     handle: str = Field(..., min_length=2, max_length=64)
     display_name: str = Field(..., min_length=1, max_length=100)
+    avatar_url: str | None = None
     brand_voice_prompt: str = Field(..., min_length=1)
     persona_profile: dict[str, Any] = Field(default_factory=dict)
     phonetic_dictionary: dict[str, str] = Field(default_factory=dict)
@@ -34,6 +35,7 @@ class CreatorCreate(CreatorBase):
 class CreatorUpdate(BaseModel):
     handle: str | None = Field(default=None, min_length=2, max_length=64)
     display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    avatar_url: str | None = None
     brand_voice_prompt: str | None = Field(default=None, min_length=1)
     persona_profile: dict[str, Any] | None = None
     phonetic_dictionary: dict[str, str] | None = None

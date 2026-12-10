@@ -104,9 +104,16 @@ class StyleSkillOut(BaseModel):
     name: str
     origin_type: str
     source_url: str | None
+    raw_markdown: str | None = None
     style_spec: dict[str, Any]
 
     model_config = {"from_attributes": True}
+
+
+class StyleUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    raw_markdown: str | None = None
+    style_spec: dict[str, Any] | None = None
 
 
 class ImportSkillRequest(BaseModel):
@@ -136,21 +143,39 @@ async def ensure_builtin_styles(db: AsyncSession, workspace_id: uuid.UUID) -> li
         .scalars()
         .all()
     )
-    existing_names = {s.name for s in existing}
-    added = False
+    existing_by_name = {s.name: s for s in existing}
+    changed = False
     for preset in BUILTIN_ANIMATE_SKILLS:
-        if preset["name"] not in existing_names:
+        default_md = (
+            f"# {preset['name']} Skill\n"
+            f"- **Renderer:** {preset['style_spec'].get('renderer', 'hyperframes')}\n"
+            f"- **Motion Preset:** {preset['style_spec'].get('motion_preset', '')}\n"
+            f"- **Mechanism:** {preset['style_spec'].get('description', '')}\n"
+            f"- **Palette:** bg={preset['style_spec'].get('palette', {}).get('bg')}, "
+            f"accent={preset['style_spec'].get('palette', {}).get('accent')}\n\n"
+            "## Agentic Rendering Instructions\n"
+            f"Generate a crisp 1080x960 frame-accurate composition implementing the `{preset['name']}` style. "
+            "Incorporate any approved real media assets as background/callout layers, animate key metrics or text "
+            "synchronously over 1-2s micro-cuts, and keep high contrast for mobile readability.\n"
+        )
+        if preset["name"] not in existing_by_name:
             skill = StyleSkill(
                 workspace_id=workspace_id,
                 name=preset["name"],
                 origin_type=preset["origin_type"],
                 source_url=preset["source_url"],
+                raw_markdown=default_md,
                 style_spec=preset["style_spec"],
             )
             db.add(skill)
             existing.append(skill)
-            added = True
-    if added:
+            changed = True
+        else:
+            existing_skill = existing_by_name[preset["name"]]
+            if not existing_skill.raw_markdown:
+                existing_skill.raw_markdown = default_md
+                changed = True
+    if changed:
         await db.commit()
         for s in existing:
             await db.refresh(s)
@@ -193,6 +218,7 @@ async def import_style_skill(
         name=payload.name.strip(),
         origin_type="imported_skill",
         source_url=payload.source_url,
+        raw_markdown=payload.raw_spec,
         style_spec=spec,
     )
     db.add(skill)
@@ -266,6 +292,13 @@ async def extract_style_from_video(
         name=inferred_name,
         origin_type="extracted_video",
         source_url=payload.video_url,
+        raw_markdown=(
+            f"# {inferred_name}\n"
+            f"- **Source Video:** {payload.video_url}\n"
+            f"- **Renderer:** {spec.get('renderer')}\n"
+            f"- **Motion Preset:** {spec.get('motion_preset')}\n"
+            f"- **Mechanism:** {spec.get('description', 'Reverse-engineered visual pacing and palette.')}\n"
+        ),
         style_spec=spec,
     )
     db.add(skill)
@@ -296,3 +329,58 @@ async def update_job_style_stack(
     job.ordered_style_skill_ids = [str(sid) for sid in payload.ordered_style_skill_ids]
     await db.commit()
     return {"job_id": str(job.id), "ordered_style_skill_ids": job.ordered_style_skill_ids}
+
+
+@router.patch("/{style_id}", response_model=StyleSkillOut)
+async def update_style_skill(
+    style_id: uuid.UUID,
+    payload: StyleUpdateRequest,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> StyleSkill:
+    """Update a StyleSkill's name, raw SKILL.md markdown, or style_spec."""
+    skill = (
+        await db.execute(
+            select(StyleSkill).where(
+                StyleSkill.id == style_id,
+                StyleSkill.workspace_id == auth.workspace_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if skill is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Style skill not found")
+
+    if payload.name is not None:
+        skill.name = payload.name.strip()
+    if payload.raw_markdown is not None:
+        skill.raw_markdown = payload.raw_markdown
+        spec = dict(skill.style_spec or {})
+        spec["raw_spec"] = payload.raw_markdown[:4000]
+        skill.style_spec = spec
+    if payload.style_spec is not None:
+        skill.style_spec = payload.style_spec
+
+    await db.commit()
+    await db.refresh(skill)
+    return skill
+
+
+@router.delete("/{style_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_style_skill(
+    style_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a StyleSkill from the workspace."""
+    skill = (
+        await db.execute(
+            select(StyleSkill).where(
+                StyleSkill.id == style_id,
+                StyleSkill.workspace_id == auth.workspace_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if skill is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Style skill not found")
+    await db.delete(skill)
+    await db.commit()

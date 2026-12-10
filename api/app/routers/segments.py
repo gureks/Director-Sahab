@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.db import get_db
 from app.core.security import AuthContext, get_auth_context
-from app.models.tables import ProductionJob, TimelineSegment, TopicSeed
+from app.models.tables import ProductionJob, ScriptRevision, TimelineSegment, TopicSeed
+from app.services.auto_pipeline import compile_job_preview_mp4, schedule_storyboard_visuals
 
 router = APIRouter(prefix="/jobs", tags=["segments"])
 
@@ -245,4 +246,115 @@ async def upload_segment_clip(
     seg.asset_storage_key = storage_key
     await db.commit()
     await db.refresh(seg)
+
+    all_segs = list(
+        (
+            await db.execute(
+                select(TimelineSegment)
+                .where(
+                    TimelineSegment.job_id == job.id,
+                    TimelineSegment.revision_number == job.active_revision,
+                )
+                .order_by(TimelineSegment.line_index.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+    rev = (
+        await db.execute(
+            select(ScriptRevision).where(
+                ScriptRevision.job_id == job.id,
+                ScriptRevision.revision_number == job.active_revision,
+            )
+        )
+    ).scalar_one_or_none()
+    compiled = compile_job_preview_mp4(
+        job.id,
+        job.active_revision,
+        [s.asset_storage_key for s in all_segs],
+        rev.master_audio_key if rev else None,
+    )
+    if compiled:
+        job.artifacts = {**(job.artifacts or {}), "compiled_preview_key": compiled, "top_preview_key": compiled}
+        await db.commit()
     return seg
+
+
+@router.post("/{job_id}/regenerate-visuals")
+async def regenerate_job_visuals(
+    job_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Trigger background storyboard & visual rendering for a job."""
+    job = await _get_job_or_404(db, auth.workspace_id, job_id)
+    schedule_storyboard_visuals(job.id, auth.workspace_id)
+    return {"status": "scheduled", "job_id": str(job.id)}
+
+
+@router.get("/{job_id}/assets")
+async def list_job_extracted_and_visual_assets(
+    job_id: uuid.UUID,
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """Return all extracted seed assets & segment visuals with in-use status, keywords, and timestamps."""
+    job = await _get_job_or_404(db, auth.workspace_id, job_id)
+    seed = (
+        await db.execute(select(TopicSeed).where(TopicSeed.id == job.topic_seed_id))
+    ).scalar_one_or_none()
+    segs = list(
+        (
+            await db.execute(
+                select(TimelineSegment)
+                .where(
+                    TimelineSegment.job_id == job.id,
+                    TimelineSegment.revision_number == job.active_revision,
+                )
+                .order_by(TimelineSegment.line_index.asc())
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    def _fmt(ms: int) -> str:
+        s = ms / 1000.0
+        return f"00:{s:05.2f}"
+
+    usage_by_key: dict[str, list[str]] = {}
+    for s in segs:
+        usage_by_key.setdefault(s.asset_storage_key, []).append(f"{_fmt(s.start_ms)} - {_fmt(s.end_ms)}")
+
+    assets_map: dict[str, dict[str, Any]] = {}
+    if seed and isinstance(seed.shared_media_assets, list):
+        for idx, item in enumerate(seed.shared_media_assets):
+            if not isinstance(item, dict):
+                continue
+            key = str(item.get("storage_key") or item.get("url") or f"seed-{idx}")
+            assets_map[key] = {
+                "storage_key": key,
+                "source": str(item.get("source") or "source_media"),
+                "search_keyword": str(item.get("keyword") or seed.title[:40]),
+                "metadata": item.get("metadata") or {"label": item.get("label", "Extracted Source Media")},
+                "in_use": key in usage_by_key,
+                "used_at_timestamps": usage_by_key.get(key, []),
+            }
+
+    for s in segs:
+        kw = " ".join(re.findall(r"[A-Za-z0-9]{3,}", s.spoken_text)[:3]) or "visual"
+        if s.asset_storage_key not in assets_map:
+            assets_map[s.asset_storage_key] = {
+                "storage_key": s.asset_storage_key,
+                "source": s.asset_type,
+                "search_keyword": kw,
+                "metadata": {"motion_preset": s.motion_preset, "line_index": s.line_index},
+                "in_use": True,
+                "used_at_timestamps": usage_by_key.get(s.asset_storage_key, []),
+            }
+        else:
+            assets_map[s.asset_storage_key]["in_use"] = True
+            assets_map[s.asset_storage_key]["used_at_timestamps"] = usage_by_key.get(s.asset_storage_key, [])
+
+    return list(assets_map.values())

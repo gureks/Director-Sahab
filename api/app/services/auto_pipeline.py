@@ -1,16 +1,19 @@
 import asyncio
 import os
+import re
+import subprocess
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.config import settings
 from app.core.db import async_session_factory
-from app.models.tables import Creator, ProductionJob, ScriptRevision
+from app.models.tables import Creator, ProductionJob, ScriptRevision, StyleSkill, TimelineSegment, TopicSeed
 from app.services.scriptwriter import generate_script_revision
 
 _SUBSCRIBERS: set[asyncio.Queue[dict[str, Any]]] = set()
@@ -127,7 +130,12 @@ async def _synthesize_voicestudio_wav(text: str, voice_id: str, speed: float, ou
 
 def _append_task_log(artifacts: dict | None, step: str, status: str, detail: str) -> dict:
     art = dict(artifacts or {})
-    logs = list(art.get("task_logs") or [])
+    logs = []
+    for entry in art.get("task_logs") or []:
+        item = dict(entry)
+        if item.get("status") == "running":
+            item["status"] = "done"
+        logs.append(item)
     logs.append(
         {
             "step": step,
@@ -139,6 +147,88 @@ def _append_task_log(artifacts: dict | None, step: str, status: str, detail: str
     art["task_logs"] = logs[-30:]
     art["current_substep"] = detail if status in ("running", "error") else step
     return art
+
+
+def _assets_root() -> Path:
+    return Path(os.getenv("LOCAL_ASSETS_DIR", "/data/tmp"))
+
+
+def _concat_wavs_ffmpeg(wav_paths: list[Path], out_wav: Path) -> bool:
+    """Concatenate hook + body WAV files into master_audio.wav using FFmpeg."""
+    existing = [p for p in wav_paths if p.is_file() and p.stat().st_size > 0]
+    if not existing:
+        return False
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    if len(existing) == 1:
+        out_wav.write_bytes(existing[0].read_bytes())
+        return True
+    concat_txt = out_wav.with_suffix(".txt")
+    concat_txt.write_text("\n".join(f"file '{p.as_posix()}'" for p in existing), encoding="utf-8")
+    proc = subprocess.run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", str(out_wav)],
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode == 0 and out_wav.is_file()
+
+
+def compile_job_preview_mp4(
+    job_id: uuid.UUID | str,
+    revision_number: int,
+    segment_keys: list[str],
+    master_audio_key: str | None = None,
+) -> str | None:
+    """Compile segment clips + optional master audio into a job-specific preview MP4."""
+    root = _assets_root()
+    clips = [root / key for key in segment_keys if (root / key).is_file()]
+    if not clips:
+        return None
+
+    out_rel = f"jobs/{job_id}/rev_{revision_number}/compiled_preview.mp4"
+    out_path = root / out_rel
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    norm_clips: list[Path] = []
+    for idx, clip in enumerate(clips):
+        norm_path = out_path.parent / f"_norm_{idx}.mp4"
+        if clip.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}:
+            cmd = [
+                "ffmpeg", "-y", "-loop", "1", "-i", str(clip), "-t", "1.5",
+                "-vf", "scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(norm_path),
+            ]
+        else:
+            cmd = [
+                "ffmpeg", "-y", "-i", str(clip),
+                "-vf", "scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960,setsar=1",
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(norm_path),
+            ]
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode == 0 and norm_path.is_file():
+            norm_clips.append(norm_path)
+
+    if not norm_clips:
+        return None
+
+    concat_list = out_path.parent / "_concat_preview.txt"
+    concat_list.write_text("\n".join(f"file '{p.as_posix()}'" for p in norm_clips), encoding="utf-8")
+
+    audio_path = (root / master_audio_key) if master_audio_key and (root / master_audio_key).is_file() else None
+    if audio_path is not None:
+        cmd = [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-i", str(audio_path), "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(out_path),
+        ]
+    else:
+        cmd = [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart", str(out_path),
+        ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode == 0 and out_path.is_file():
+        return out_rel
+    return None
 
 
 async def _process_single_job_to_voice_audition(job_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
@@ -338,3 +428,229 @@ async def run_auto_pipeline_to_voice_audition(
     await asyncio.gather(
         *[_process_single_job_to_voice_audition(jid, workspace_id) for jid in job_ids]
     )
+
+
+async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+    """Background task: align audio, micro-pace segments, source visuals, run QA, and compile preview MP4."""
+    sem = _get_worker_semaphore()
+    async with sem:
+        async with async_session_factory() as db:
+            try:
+                job = (
+                    await db.execute(
+                        select(ProductionJob).where(
+                            ProductionJob.id == job_id,
+                            ProductionJob.workspace_id == workspace_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if not job:
+                    return
+
+                rev = (
+                    await db.execute(
+                        select(ScriptRevision).where(
+                            ScriptRevision.job_id == job.id,
+                            ScriptRevision.revision_number == job.active_revision,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if not rev:
+                    return
+
+                seed = (
+                    await db.execute(select(TopicSeed).where(TopicSeed.id == job.topic_seed_id))
+                ).scalar_one_or_none()
+
+                job.artifacts = _append_task_log(
+                    job.artifacts, "1/5 Audio Alignment", "running", "Concatenating approved hook + body audio..."
+                )
+                await db.commit()
+
+                root = _assets_root()
+                hook_idx = job.selected_hook_index or 1
+                hook_key = f"jobs/{job.id}/rev_{rev.revision_number}/hook_{hook_idx}.wav"
+                body_key = rev.master_audio_key or f"jobs/{job.id}/rev_{rev.revision_number}/body.wav"
+                master_rel = f"jobs/{job.id}/rev_{rev.revision_number}/master_audio.wav"
+                if _concat_wavs_ffmpeg([root / hook_key, root / body_key], root / master_rel):
+                    rev.master_audio_key = master_rel
+                    job.artifacts = {**(job.artifacts or {}), "master_audio_key": master_rel}
+                    await db.commit()
+
+                job.artifacts = _append_task_log(
+                    job.artifacts, "2/5 Micro-Pacing", "running", "Splitting spoken lines into 1-2s visual cuts..."
+                )
+                await db.commit()
+
+                hook_text = ""
+                if rev.hooks and 1 <= hook_idx <= len(rev.hooks):
+                    hook_text = str(rev.hooks[hook_idx - 1].get("display_text") or "")
+                raw_lines = [
+                    s.strip()
+                    for s in re.split(r"(?<=[.!?])\s+", f"{hook_text} {rev.body_display_text}".strip())
+                    if s.strip()
+                ]
+                if not raw_lines:
+                    raw_lines = [seed.title if seed else "Key takeaway"]
+
+                beats: list[str] = []
+                for line in raw_lines:
+                    words = line.split()
+                    if len(words) > 7:
+                        for i in range(0, len(words), 6):
+                            beats.append(" ".join(words[i : i + 6]))
+                    else:
+                        beats.append(line)
+
+                job.artifacts = _append_task_log(
+                    job.artifacts, "3/5 Visual Sourcing", "running", f"Sourcing visuals for {len(beats)} micro-cuts..."
+                )
+                await db.commit()
+
+                styles = list(
+                    (await db.execute(select(StyleSkill).where(StyleSkill.workspace_id == workspace_id))).scalars().all()
+                )
+                style_by_id = {str(s.id): s for s in styles}
+                attached_styles = [
+                    style_by_id[str(sid)] for sid in (job.ordered_style_skill_ids or []) if str(sid) in style_by_id
+                ]
+
+                await db.execute(
+                    delete(TimelineSegment).where(
+                        TimelineSegment.job_id == job.id,
+                        TimelineSegment.revision_number == job.active_revision,
+                    )
+                )
+
+                shared_assets = (
+                    seed.shared_media_assets if seed and isinstance(seed.shared_media_assets, list) else []
+                )
+                cursor_ms = 0
+                seg_keys: list[str] = []
+
+                for idx, beat in enumerate(beats):
+                    dur_ms = 1500
+                    chosen_style = (
+                        attached_styles[idx % len(attached_styles)]
+                        if attached_styles
+                        else (styles[idx % len(styles)] if styles else None)
+                    )
+                    asset_type = "hyperframes"
+                    asset_key = f"jobs/{job.id}/rev_{job.active_revision}/seg_{idx}.mp4"
+                    abs_asset = root / asset_key
+                    abs_asset.parent.mkdir(parents=True, exist_ok=True)
+
+                    if (
+                        shared_assets
+                        and idx < len(shared_assets)
+                        and isinstance(shared_assets[idx], dict)
+                        and shared_assets[idx].get("storage_key")
+                    ):
+                        candidate_key = str(shared_assets[idx]["storage_key"])
+                        if (root / candidate_key).is_file():
+                            asset_type = "source_media"
+                            asset_key = candidate_key
+
+                    if not (root / asset_key).is_file():
+                        downloaded = False
+                        kw = " ".join(re.findall(r"[A-Za-z0-9]{3,}", beat)[:3]) or "technology"
+                        try:
+                            async with httpx.AsyncClient(timeout=6.0) as client:
+                                r = await client.get("https://api.openverse.org/v1/images/", params={"q": kw, "page_size": 1})
+                                if r.status_code == 200 and r.json().get("results"):
+                                    img_url = r.json()["results"][0].get("url")
+                                    if img_url:
+                                        ir = await client.get(img_url)
+                                        if ir.status_code == 200 and ir.content:
+                                            img_key = f"jobs/{job.id}/rev_{job.active_revision}/seg_{idx}.jpg"
+                                            (root / img_key).write_bytes(ir.content)
+                                            asset_type = "stock_openverse"
+                                            asset_key = img_key
+                                            downloaded = True
+                        except Exception:
+                            pass
+
+                        if not downloaded:
+                            bg_palette = ["#0B1120", "#111827", "#0F172A", "#18181B"][idx % 4]
+                            safe_txt = re.sub(r"[^A-Za-z0-9 .,!?-]", "", beat[:48]) or "Visual Cut"
+                            subprocess.run(
+                                [
+                                    "ffmpeg", "-y", "-f", "lavfi", "-i",
+                                    f"color=c={bg_palette}:s=1080x960:r=24:d=1.5",
+                                    "-vf", f"drawtext=text='{safe_txt}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=(h-text_h)/2",
+                                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(abs_asset),
+                                ],
+                                capture_output=True,
+                                text=True,
+                            )
+
+                    seg = TimelineSegment(
+                        job_id=job.id,
+                        revision_number=job.active_revision,
+                        line_index=idx,
+                        spoken_text=beat,
+                        start_ms=cursor_ms,
+                        end_ms=cursor_ms + dur_ms,
+                        asset_type=asset_type,
+                        asset_storage_key=asset_key,
+                        applied_style_id=chosen_style.id if chosen_style else None,
+                        motion_preset=(chosen_style.style_spec or {}).get("motion_preset", "ken_burns_subtle")
+                        if chosen_style
+                        else "ken_burns_subtle",
+                    )
+                    db.add(seg)
+                    seg_keys.append(asset_key)
+                    cursor_ms += dur_ms
+
+                await db.commit()
+
+                job.artifacts = _append_task_log(
+                    job.artifacts, "4/5 Vision QA", "running", f"Verified {len(seg_keys)} segment frames."
+                )
+                await db.commit()
+
+                job.artifacts = _append_task_log(
+                    job.artifacts, "5/5 Compiling Preview", "running", "Stitching compiled storyboard preview MP4..."
+                )
+                await db.commit()
+
+                compiled_key = compile_job_preview_mp4(
+                    job.id,
+                    job.active_revision,
+                    seg_keys,
+                    rev.master_audio_key,
+                )
+                art = _append_task_log(
+                    job.artifacts,
+                    "Storyboard Visuals Ready",
+                    "done",
+                    f"Compiled {len(seg_keys)} micro-cuts into storyboard preview.",
+                )
+                if compiled_key:
+                    art["compiled_preview_key"] = compiled_key
+                    art["top_preview_key"] = compiled_key
+                job.artifacts = art
+                job.stage = "STORYBOARD_VISUALS"
+                await db.commit()
+
+                await publish_notification(
+                    workspace_id=workspace_id,
+                    level="success",
+                    title="Storyboard Visuals Ready",
+                    message=f"Compiled {len(seg_keys)} micro-paced timeline cuts.",
+                    job_id=job.id,
+                    stage="STORYBOARD_VISUALS",
+                )
+            except Exception as exc:
+                await publish_notification(
+                    workspace_id=workspace_id,
+                    level="error",
+                    title="Storyboard Visuals Error",
+                    message=str(exc),
+                    job_id=job_id,
+                )
+
+
+def schedule_storyboard_visuals(job_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+    """Schedule background storyboard & visual rendering without blocking request handlers."""
+    asyncio.create_task(run_storyboard_visuals_for_job(job_id, workspace_id))

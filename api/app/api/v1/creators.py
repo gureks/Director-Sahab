@@ -1,3 +1,5 @@
+import os
+from pathlib import Path
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -44,6 +46,7 @@ async def create_creator(
         workspace_id=auth.workspace_id,
         handle=payload.handle,
         display_name=payload.display_name,
+        avatar_url=payload.avatar_url,
         brand_voice_prompt=payload.brand_voice_prompt,
         persona_profile=payload.persona_profile,
         phonetic_dictionary=payload.phonetic_dictionary,
@@ -100,6 +103,37 @@ async def delete_creator(
 
     await db.delete(creator)
     await db.commit()
+
+
+@router.post("/{creator_id}/avatar", response_model=CreatorOut)
+async def upload_creator_avatar(
+    creator_id: uuid.UUID,
+    file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_auth_context),
+    db: AsyncSession = Depends(get_db),
+) -> Creator:
+    """Upload a persona avatar image stored under LOCAL_ASSETS_DIR/avatars."""
+    stmt = select(Creator).where(
+        Creator.id == creator_id,
+        Creator.workspace_id == auth.workspace_id,
+    )
+    creator = (await db.execute(stmt)).scalar_one_or_none()
+    if creator is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Persona not found")
+
+    ext = Path(file.filename or "avatar.png").suffix.lower() or ".png"
+    if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
+        ext = ".png"
+    assets_root = Path(os.getenv("LOCAL_ASSETS_DIR", "/data/tmp"))
+    rel_key = f"avatars/{creator.id}_{uuid.uuid4().hex[:8]}{ext}"
+    dest = assets_root / rel_key
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(await file.read())
+
+    creator.avatar_url = f"/api/assets/{rel_key}"
+    await db.commit()
+    await db.refresh(creator)
+    return creator
 
 
 @router.post("/parse-persona-md", response_model=PersonaMarkdownResponse)

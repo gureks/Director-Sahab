@@ -67,6 +67,7 @@ class Creator(Base):
     )
     handle: Mapped[str] = mapped_column(Text, nullable=False)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
+    avatar_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     brand_voice_prompt: Mapped[str] = mapped_column(Text, nullable=False)
     persona_profile: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
     phonetic_dictionary: Mapped[dict] = mapped_column(JSONVariant, nullable=False, default=dict)
@@ -117,6 +118,7 @@ class StyleSkill(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     origin_type: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_markdown: Mapped[str | None] = mapped_column(Text, nullable=True)
     style_spec: Mapped[dict] = mapped_column(JSONVariant, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
