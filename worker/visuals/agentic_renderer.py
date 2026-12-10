@@ -417,6 +417,80 @@ async def _render_pillow_ffmpeg_fallback(
         raise RuntimeError(f"Fallback FFmpeg render failed ({rc}): {stderr.decode(errors='replace')}")
 
 
+async def generate_agentic_code_with_llm(
+    *,
+    spoken_text: str,
+    renderer: str,
+    preset: str,
+    duration_ms: int,
+    style_skill: str | dict[str, Any] | None = None,
+    media_asset_url: str | None = None,
+    qa_feedback: str | None = None,
+    gemini_api_key: str | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> str | None:
+    """Use Gemini LLM to generate HyperFrames HTML or Remotion TSX driven by SKILL.md + approved media."""
+    api_key = gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    skill_md = ""
+    if isinstance(style_skill, dict):
+        skill_md = str(
+            style_skill.get("raw_markdown")
+            or style_skill.get("raw_spec")
+            or style_skill.get("description")
+            or preset
+        )
+    elif isinstance(style_skill, str):
+        skill_md = style_skill
+
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    target_fmt = (
+        "a complete self-contained Remotion TSX file calling registerRoot(RemotionRoot) with id='AgenticSegment' at 1080x960"
+        if renderer == "remotion"
+        else "a complete self-contained HyperFrames HTML5 document (data-width='1080' data-height='960') with inline CSS/GSAP/SVG"
+    )
+    media_hint = f"\nApproved Real Media Asset to incorporate: {media_asset_url}" if media_asset_url else ""
+    qa_hint = f"\nFix this previous Vision QA rejection: {qa_feedback}" if qa_feedback else ""
+    prompt = (
+        f"You are an agentic motion-graphics video engineer. Output ONLY {target_fmt} (no markdown fences).\n"
+        f"Skill Spec ({preset}):\n{skill_md[:2000]}\n"
+        f"Spoken Line ({duration_ms}ms): {spoken_text}{media_hint}{qa_hint}\n"
+    )
+
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    try:
+        async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
+            resp = await client.post(
+                url,
+                params={"key": api_key},
+                json={"contents": [{"parts": [{"text": prompt}]}]},
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+        code = (
+            data.get("candidates", [{}])[0]
+            .get("content", {})
+            .get("parts", [{}])[0]
+            .get("text", "")
+            .strip()
+        )
+        # Strip accidental ```html / ```tsx fences
+        if code.startswith("```"):
+            lines = code.splitlines()
+            if len(lines) >= 3:
+                code = "\n".join(lines[1:-1]).strip()
+        if renderer == "remotion" and "registerRoot" not in code:
+            return None
+        if renderer != "remotion" and "<html" not in code.lower() and "<div" not in code.lower():
+            return None
+        return code or None
+    except Exception:
+        return None
+
+
 async def render_agentic_segment(
     spoken_text: str,
     style_skill: str | dict[str, Any] | None,
@@ -426,6 +500,8 @@ async def render_agentic_segment(
     runner: SubprocessRunner | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     which_fn: Callable[[str], str | None] | None = None,
+    media_asset_url: str | None = None,
+    gemini_api_key: str | None = None,
 ) -> RenderResult:
     """Render a StyleSkill segment to 1080x960 MP4 via HyperFrames, Remotion, or fallback."""
     out = Path(output_path)
@@ -447,7 +523,17 @@ async def render_agentic_segment(
             return hf_result
 
     if renderer == "remotion":
-        source = build_remotion_tsx(spoken_text, preset, duration_ms, style_skill=style_skill)
+        llm_source = await generate_agentic_code_with_llm(
+            spoken_text=spoken_text,
+            renderer=renderer,
+            preset=preset,
+            duration_ms=duration_ms,
+            style_skill=style_skill,
+            media_asset_url=media_asset_url,
+            gemini_api_key=gemini_api_key,
+            transport=transport,
+        )
+        source = llm_source or build_remotion_tsx(spoken_text, preset, duration_ms, style_skill=style_skill)
         cli_bin = lookup_bin("remotion")
         if cli_bin:
             tsx_path = out.with_suffix(".tsx")
@@ -476,7 +562,17 @@ async def render_agentic_segment(
                 composition_source=source,
             )
     else:
-        source = build_hyperframes_html(spoken_text, preset, duration_ms, style_skill=style_skill)
+        llm_source = await generate_agentic_code_with_llm(
+            spoken_text=spoken_text,
+            renderer=renderer,
+            preset=preset,
+            duration_ms=duration_ms,
+            style_skill=style_skill,
+            media_asset_url=media_asset_url,
+            gemini_api_key=gemini_api_key,
+            transport=transport,
+        )
+        source = llm_source or build_hyperframes_html(spoken_text, preset, duration_ms, style_skill=style_skill)
         cli_bin = lookup_bin("hyperframes")
         if cli_bin:
             html_path = out.with_suffix(".html")
