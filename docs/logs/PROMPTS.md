@@ -214,3 +214,31 @@
   - `web/`: `/styles` Design Style Lab, draggable/resizable `TimelineEditor` with alternatives & drag-and-drop upload, `<AssetActions>` across all audio/video assets, `SidebarNav` overflow fix, latest-first collapsible `JobDetailClient` (`17 passed`, `next build` 12/12 routes).
   - Live samples: Populated 3 existing jobs with 5 micro-paced 1.5s `TimelineSegment`s and rendered `1080x960` + `1080x1920` sample MP4s without calling live HeyGen APIs.
 - **Decisions Triggered:** DEC-011 (BL-005 Persona Extractor & TTS Normalizer), DEC-012 (Agentic HyperFrames+Remotion & Strict Visual Waterfall), DEC-013 (Worker Option B Dockerfile), DEC-014 (Configurable HeyGen Avatar III & Zero-Dollar Overnight Gate).
+
+
+## P-012
+- **Date/Time (IST):** 2026-12-11 00:04 IST
+- **Phase / Type:** Phase 4 UAT Feedback & Deep UX/Pipeline Refinement
+- **Prompt:**
+> 1. The audio files are no more visible in the individual job page.
+> 2. The timeline editor is supposed to show the entire compiled video, and when a timestamp card is clicked, it automatically moves to that particular timestamp. 
+> 3. All job pages are showing the same active segment video preview. 
+> 4. There seem to be internal codenames visible on the frontend like Phase 4, BL-005, viewport height display etc. 
+> 5. Design style learning lab seems to be working, but where did the md files go? Shouldn't they be visible and editable. I think design style tab should work exactly like trends / creator analysis / creator persona tabs, where you can see, edit, mechanism for each should be visible. 
+> 6. The multi-style stacker should be accessible from individual job pages for each job respectively, not like current implementation. Each job video generation should be handle independently, using the skills attached.
+> 7. Phonetic scripts are just for voicestudio processing, shouldn't be visible to the user. 
+> 8. The jobs are not moving to storyboard rendering process once hook is approved, a background process should start instantly once hook approves for video render. 
+> 9. The Background task substeps keep showing 'runnin' even when they are complete and approved as well. The background task substeps don't currently show intermediate steps for storyboard and visual step. 
+> 10. All the assets extracted should also be visibile in the collapsible section in respective individual jobs page. The visual assets in timeline editor are not in sync with the extracted assets. The ones under used marked in green outline, each asset should have source, metadata, search keyword used, and what timestamp they're being used at below them. 
+> 11. I imagined a better interface for the timeline editor, figure out a more intuitive UX for the same. I've added the layouts I imagined in [docs/ui_ideas](docs/ui_ideas)
+> 12. Heygen would also require a voice id parameter, or needs to be passed with the complete generated script along with hook & complete script. Figure out most optimal way to execute this in terms of both time and cost.   
+> 13. How is hyperframes/remotion currently working, is it some sort of agentic renderer, because as per my understanding hyperframes requires code rendering which an LLM produces? 
+> 14. For creator stduio, each creator should have an avatar image upload as well, which can be used wherever creator name is being used. Also let's call this "Avatar" or "Persona" instead of Creator as it is the same for the one's we are extracting from. 
+> 15. Have we understood how skills work for video generation using agents, APIs, or hypeframes? Or do you require documentation on this?
+
+- **Outputs:**
+  - `api/`: `0004_avatar_and_skill_markdown.py` (`avatar_url`, `raw_markdown`), `creators.py` (`POST /{id}/avatar`), `styles.py` (editable `SKILL.md` for all 6 `claude-animate-skills`, `PATCH`/`DELETE`), `auto_pipeline.py` & `seeds.py` (`_append_task_log` marks prior `"running"` substeps `"done"`, `approve-hook` triggers `schedule_storyboard_visuals`, FFmpeg `master_audio.wav` + `compiled_preview.mp4`), `segments.py` (`GET /{id}/assets` with `in_use` + keywords + timestamps, `POST /{id}/regenerate-visuals`, auto-recompile on clip upload).
+  - `worker/visuals/agentic_renderer.py`: LLM code-generation loop (`generate_agentic_code_with_llm`) driven by `SKILL.md` + approved real media assets.
+  - `web/`: Dedicated `/jobs/[id]/timeline` page (`JobTimelinePageClient.tsx` + `TimelineEditor.tsx` with compiled video seeking, per-job style stacker, transcript search), `JobDetailClient.tsx` (always-visible audio players + `<AssetActions>`, hidden phonetic text, extracted assets gallery with green `In Use` outline, no codenames), `StyleLabClient.tsx` (View/Edit `SKILL.md`), `CreatorStudioClient.tsx` & `SidebarNav.tsx` (`Persona` naming + avatar upload).
+  - Live verification: `22` API pytest, `18` worker pytest, `17` web Vitest, `next build` (15 routes), and 3 sample jobs compiled with unique `compiled_preview.mp4`s.
+- **Decisions Triggered:** `DEC-015` (HeyGen Avatar III master `audio_url` default), `DEC-016` (LLM-driven agentic renderer & dedicated `/jobs/[id]/timeline` page).

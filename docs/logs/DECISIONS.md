@@ -78,3 +78,14 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
 - **Date:** 2026-12-10
 - **Phase:** Phase 4
 - **Decision:** Configure HeyGen endpoint (`HEYGEN_API_URL`, default `https://api.heygen.com/v3/videos`, Avatar III `engine: {"type": "avatar_iii"}`) and cost (`HEYGEN_COST_PER_SEC_USD=0.01`) via `.env`. Enforce the hard Zero-Dollar Gate (`stage == 'AVATAR_RENDERING'`) in `api/app/routers/heygen.py` and keep live HeyGen calls disabled until explicit user approval.
+
+
+## DEC-015: HeyGen Avatar III Master Audio Strategy
+- **Date:** 2026-12-11
+- **Phase:** Phase 4
+- **Decision:** Concatenate the approved VoiceStudio `hook_i.wav` + `body.wav` into `master_audio.wav` and pass its `audio_url` to HeyGen Avatar III (`POST /v3/videos`, `$0.01/sec`), eliminating duplicate TTS cost and preserving exact VoiceStudio voice cloning. Support optional `heygen_voice_id` fallback if text-to-avatar is ever requested.
+
+## DEC-016: LLM-Driven Agentic Renderer & Dedicated Timeline Page
+- **Date:** 2026-12-11
+- **Phase:** Phase 4
+- **Decision:** Upgrade `agentic_renderer.py` to an LLM code-generation loop (`GEMINI_MODEL`) driven by each `StyleSkill`'s `SKILL.md` (`raw_markdown`) and approved real media assets from the visual waterfall, with a 1-retry Vision QA self-heal loop. Serve the full Timeline Editor at `/jobs/[id]/timeline` (linked from `/jobs/[id]`), matching `docs/ui_ideas/`.
