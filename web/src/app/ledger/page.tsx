@@ -6,6 +6,10 @@ import { apiFetch } from "@/lib/api";
 
 interface LedgerSummary {
   total_cost_inr: string;
+  total_cost_usd: string;
+  llm_cost_inr: string;
+  heygen_cost_inr: string;
+  fx_rate_used: string;
   total_input_tokens: number;
   total_output_tokens: number;
   total_calls: number;
@@ -27,6 +31,10 @@ export default async function LedgerPage() {
 
   let summary: LedgerSummary = {
     total_cost_inr: "0",
+    total_cost_usd: "0",
+    llm_cost_inr: "0",
+    heygen_cost_inr: "0",
+    fx_rate_used: "92.69",
     total_input_tokens: 0,
     total_output_tokens: 0,
     total_calls: 0,
@@ -50,37 +58,52 @@ export default async function LedgerPage() {
     <div className="min-h-screen bg-background">
       <Topbar totalCostInr={summary.total_cost_inr} userEmail={session?.user?.email} />
       <main className="mx-auto max-w-6xl space-y-6 px-4 py-8">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">LLM Token & Cost Ledger</h1>
-          <p className="text-sm text-muted-foreground">
-            Every stateless LLM invocation logged with exact token counts and INR cost.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">LLM & HeyGen Cost Ledger</h1>
+            <p className="text-sm text-muted-foreground">
+              Every stateless LLM & HeyGen render invocation logged in INR & USD.
+            </p>
+          </div>
+          <Badge variant="outline" className="font-mono text-xs">
+            FX: 1 USD = ₹{Number(summary.fx_rate_used).toFixed(2)}
+          </Badge>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-4">
           <Card>
             <CardHeader className="pb-2">
               <CardTitle className="text-sm text-muted-foreground">Total Spend</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="font-mono text-2xl font-bold">₹{Number(summary.total_cost_inr).toFixed(4)}</p>
+              <p className="font-mono text-xs text-muted-foreground">${Number(summary.total_cost_usd).toFixed(4)} USD</p>
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Total Calls</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">LLM Spend</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="font-mono text-2xl font-bold">{summary.total_calls}</p>
+              <p className="font-mono text-2xl font-bold">₹{Number(summary.llm_cost_inr).toFixed(4)}</p>
             </CardContent>
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Total Tokens (In / Out)</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">HeyGen Spend</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="font-mono text-xl font-bold">
-                {summary.total_input_tokens.toLocaleString()} / {summary.total_output_tokens.toLocaleString()}
+              <p className="font-mono text-2xl font-bold">₹{Number(summary.heygen_cost_inr).toFixed(4)}</p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-muted-foreground">Calls / Tokens</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="font-mono text-xl font-bold">{summary.total_calls} calls</p>
+              <p className="font-mono text-xs text-muted-foreground">
+                {summary.total_input_tokens.toLocaleString()} in / {summary.total_output_tokens.toLocaleString()} out
               </p>
             </CardContent>
           </Card>
@@ -96,7 +119,7 @@ export default async function LedgerPage() {
                 <tr>
                   <th className="py-2 pr-4">Step</th>
                   <th className="py-2 pr-4">Model</th>
-                  <th className="py-2 pr-4">Input</th>
+                  <th className="py-2 pr-4">Input / Secs</th>
                   <th className="py-2 pr-4">Output</th>
                   <th className="py-2 pr-4">Cost (₹)</th>
                   <th className="py-2">Timestamp</th>
@@ -106,7 +129,7 @@ export default async function LedgerPage() {
                 {logs.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-6 text-center text-muted-foreground">
-                      No LLM invocations logged yet.
+                      No LLM or HeyGen invocations logged yet.
                     </td>
                   </tr>
                 ) : (

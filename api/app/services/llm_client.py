@@ -8,24 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.tables import TokenUsageLog
-
-# Pricing per 1M tokens in USD (approximate list rates)
-MODEL_RATES_USD_PER_1M: dict[str, tuple[Decimal, Decimal]] = {
-    "gemini-2.5-flash": (Decimal("0.15"), Decimal("0.60")),
-    "gemini-2.5-pro": (Decimal("1.25"), Decimal("10.00")),
-    "claude-sonnet-4-20250514": (Decimal("3.00"), Decimal("15.00")),
-}
-
-
-def calculate_cost_inr(model_name: str, input_tokens: int, output_tokens: int) -> Decimal:
-    """Calculate INR cost for an LLM call using configured USD_TO_INR_RATE."""
-    in_rate, out_rate = MODEL_RATES_USD_PER_1M.get(
-        model_name,
-        MODEL_RATES_USD_PER_1M["gemini-2.5-flash"],
-    )
-    usd = (Decimal(input_tokens) * in_rate + Decimal(output_tokens) * out_rate) / Decimal(1_000_000)
-    inr = usd * Decimal(str(settings.USD_TO_INR_RATE))
-    return inr.quantize(Decimal("0.0001"))
+from app.services.cost_ledger import (
+    calculate_llm_cost_usd,
+    get_usd_to_inr_rate,
+    usd_to_inr,
+)
 
 
 async def invoke_stateless_llm(
@@ -38,7 +25,7 @@ async def invoke_stateless_llm(
     job_id: uuid.UUID | None = None,
     model_name: str | None = None,
 ) -> dict[str, Any]:
-    """Invoke a stateless single-turn LLM call and log token usage + INR cost."""
+    """Invoke a stateless single-turn LLM call and log token usage + INR/USD cost."""
     chosen_model = model_name or settings.DEFAULT_LLM_MODEL
 
     if not settings.GEMINI_API_KEY:
@@ -67,7 +54,10 @@ async def invoke_stateless_llm(
     usage = data.get("usageMetadata", {})
     input_tokens = int(usage.get("promptTokenCount", 0))
     output_tokens = int(usage.get("candidatesTokenCount", 0))
-    cost_inr = calculate_cost_inr(chosen_model, input_tokens, output_tokens)
+
+    fx_rate = await get_usd_to_inr_rate()
+    cost_usd = calculate_llm_cost_usd(chosen_model, input_tokens, output_tokens)
+    cost_inr = usd_to_inr(cost_usd, fx_rate)
 
     log_entry = TokenUsageLog(
         workspace_id=workspace_id,
@@ -96,6 +86,8 @@ async def invoke_stateless_llm(
         "model_name": chosen_model,
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
+        "cost_usd": str(cost_usd.quantize(Decimal("0.0001"))),
         "cost_inr": str(cost_inr),
+        "fx_rate_used": str(fx_rate),
         "output": parsed,
     }

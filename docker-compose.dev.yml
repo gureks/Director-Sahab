@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-director_dev_pass}
       POSTGRES_DB: ${POSTGRES_DB:-director_sahab}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -28,7 +28,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:latest
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
@@ -45,7 +45,7 @@ services:
       retries: 10
 
   minio-init:
-    image: minio/mc:latest
+    image: pgsty/mc:latest
     depends_on:
       minio:
         condition: service_healthy
@@ -58,6 +58,7 @@ services:
 
   voicestudio:
     image: palashdeb/omnivoice-studio:stable
+    platform: linux/amd64
     environment:
       OMNIVOICE_API_KEY: ${OMNIVOICE_API_KEY:-dev-omnivoice-key}
       OMNIVOICE_DATA_DIR: /app/omnivoice_data
@@ -67,7 +68,7 @@ services:
       - omnivoice_data:/app/omnivoice_data
 
   api:
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     volumes:
       - ./api:/app
       - scratch_tmp:/data/tmp

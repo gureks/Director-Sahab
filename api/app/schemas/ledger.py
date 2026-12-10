@@ -21,6 +21,10 @@ class TokenUsageLogOut(BaseModel):
 
 class LedgerSummaryOut(BaseModel):
     total_cost_inr: Decimal
+    total_cost_usd: Decimal
+    llm_cost_inr: Decimal
+    heygen_cost_inr: Decimal
+    fx_rate_used: Decimal
     total_input_tokens: int
     total_output_tokens: int
     total_calls: int

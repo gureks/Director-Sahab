@@ -22,9 +22,10 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:3000"
 
     DEFAULT_LLM_MODEL: str = "gemini-2.5-flash"
-    USD_TO_INR_RATE: float = 85.0
+    USD_TO_INR_RATE: float = 92.69
+    HEYGEN_COST_PER_MIN_USD: float = 1.00
     GEMINI_API_KEY: str = ""
-    ANTHROPIC_API_KEY: str = ""
+    OPENROUTER_API_KEY: str = ""
     HEYGEN_API_KEY: str = ""
 
     VOICESTUDIO_BASE_URL: str = "http://voicestudio:3900"

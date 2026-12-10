@@ -16,13 +16,14 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       HEYGEN_API_KEY: ${HEYGEN_API_KEY:-}
-      USD_TO_INR_RATE: ${USD_TO_INR_RATE:-85.0}
+      USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
+      HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-2.5-flash}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8000}:8000"
     volumes:
       - scratch_tmp:/data/tmp
 
@@ -40,9 +41,10 @@ services:
       VOICESTUDIO_BASE_URL: ${VOICESTUDIO_BASE_URL:-http://voicestudio:3900}
       OMNIVOICE_API_KEY: ${OMNIVOICE_API_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       HEYGEN_API_KEY: ${HEYGEN_API_KEY:-}
-      USD_TO_INR_RATE: ${USD_TO_INR_RATE:-85.0}
+      USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
+      HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
       SCRATCH_DIR: /data/tmp
     volumes:
       - scratch_tmp:/data/tmp
@@ -59,7 +61,7 @@ services:
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:8000}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     ports:
-      - "3000:3000"
+      - "${WEB_PORT:-3000}:3000"
     depends_on:
       - api
 
