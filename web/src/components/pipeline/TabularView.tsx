@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Archive, CheckSquare, Search } from "lucide-react";
+import { Archive, CheckSquare, Search, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +21,7 @@ interface TabularViewProps {
   jobs: PipelineJob[];
   accessToken: string;
   onBulkTransition: (jobIds: string[], action: "approve" | "archive") => Promise<void>;
+  onDelete?: (job: PipelineJob) => Promise<void>;
   onNotify?: (message: string) => void;
 }
 
@@ -28,6 +29,7 @@ export function TabularView({
   jobs,
   accessToken,
   onBulkTransition,
+  onDelete,
   onNotify,
 }: TabularViewProps) {
   const [search, setSearch] = useState("");
@@ -243,7 +245,7 @@ export function TabularView({
                       {formatInr(job.cost_inr)}
                     </td>
                     <td className="px-3 py-2.5">
-                      <div className="flex justify-end">
+                      <div className="flex items-center justify-end gap-1.5">
                         {assetKey ? (
                           <AssetActions
                             assetKey={assetKey}
@@ -254,6 +256,18 @@ export function TabularView({
                           />
                         ) : (
                           <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                        {onDelete && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => onDelete(job)}
+                            aria-label={`Delete ${job.topic_title}`}
+                            className="h-7 px-1.5 text-rose-400 hover:text-rose-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
                         )}
                       </div>
                     </td>

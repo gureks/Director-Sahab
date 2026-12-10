@@ -1,7 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, CheckCircle2, RefreshCw, Search, Sparkles, TrendingUp, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpDown,
+  CheckCircle2,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  TrendingUp,
+  X,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { InlineRemixModal } from "@/components/InlineRemixModal";
 import { useNotifications } from "@/components/NotificationsProvider";
@@ -51,37 +61,22 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
   const [selectedRun, setSelectedRun] = useState<OutlierAnalysisRecord | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<OutlierVideo | null>(null);
   const [videoFilter, setVideoFilter] = useState<"all" | "shortlisted" | "dropped">("all");
+  const [sortKey, setSortKey] = useState<"views" | "multiplier" | "title" | "status">("views");
+  const [sortAsc, setSortAsc] = useState(false);
   const [profileUrl, setProfileUrl] = useState("");
   const [running, setRunning] = useState(false);
-  const [repolling, setRepolling] = useState(false);
+  const [repollingId, setRepollingId] = useState<string | null>(null);
   const [liveStage, setLiveStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remixTarget, setRemixTarget] = useState<{ url: string; title: string } | null>(null);
-
-  const handleRepoll = async (analysisId: string) => {
-    setRepolling(true);
-    setError(null);
-    try {
-      await apiFetch(`/api/v1/outliers/${analysisId}/reanalyze`, accessToken, { method: "POST" });
-      notifs?.pushNotification({
-        level: "info",
-        title: "Outlier Re-Poll Queued",
-        message: "Checking for new non-overlapping Shorts in the background...",
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Re-poll failed");
-    } finally {
-      setRepolling(false);
-    }
-  };
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
     setRunning(true);
     setError(null);
-    setLiveStage("1/3 Normalizing creator URL & resolving Shorts/Videos tab...");
+    setLiveStage("1/3 Normalizing creator URL to Shorts feed...");
     const timer = setTimeout(
-      () => setLiveStage("2/3 Fetching last 20 uploads & view counts via yt-dlp..."),
+      () => setLiveStage("2/3 Fetching last 20 Shorts & view counts via yt-dlp..."),
       1200
     );
     try {
@@ -102,16 +97,108 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
     }
   };
 
-  const totalAnalyzedVideos = analyses.reduce((acc, a) => acc + a.sample_size, 0);
+  const handleRepoll = async (analysisId: string) => {
+    setRepollingId(analysisId);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/outliers/${analysisId}/reanalyze`, accessToken, { method: "POST" });
+      notifs?.pushNotification({
+        level: "info",
+        title: "Outlier Re-Poll Queued",
+        message: "Updating existing Shorts metrics and appending new Shorts in background...",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Re-poll failed");
+    } finally {
+      setRepollingId(null);
+    }
+  };
+
+  const handleDeleteCreatorRun = async (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      await apiFetch<void>(`/api/v1/outliers/${id}`, accessToken, { method: "DELETE" });
+      setAnalyses((prev) => prev.filter((a) => a.id !== id));
+      if (selectedRun?.id === id) {
+        setSelectedRun(null);
+        setSelectedVideo(null);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete creator analysis");
+    }
+  };
+
+  const toggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) setSortAsc((v) => !v);
+    else {
+      setSortKey(key);
+      setSortAsc(false);
+    }
+  };
+
+  const totalScraped = analyses.reduce((acc, a) => acc + a.sample_size, 0);
   const totalShortlisted = analyses.reduce((acc, a) => acc + a.shortlisted_count, 0);
+  const totalDropped = analyses.reduce((acc, a) => acc + a.dropped_count, 0);
+  const allVideos = analyses.flatMap((a) => a.videos || []);
+  const avgMultiplier =
+    allVideos.length > 0
+      ? (allVideos.reduce((acc, v) => acc + Number(v.multiplier || 0), 0) / allVideos.length).toFixed(2)
+      : "0.00";
+
+  const visibleVideos = (selectedRun?.videos || [])
+    .filter((v) => videoFilter === "all" || v.status === videoFilter)
+    .sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "views") cmp = a.views - b.views;
+      else if (sortKey === "multiplier") cmp = a.multiplier - b.multiplier;
+      else if (sortKey === "title") cmp = a.title.localeCompare(b.title);
+      else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
+      return sortAsc ? cmp : -cmp;
+    });
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Creator Outlier Analytics</h1>
         <p className="text-sm text-muted-foreground">
-          Inspects the last 20 uploads per creator, computes median views, and surfaces &gt;= 3x statistical outliers.
+          Inspects the last 20 Shorts per creator, computes median views, and surfaces &gt;= 3x statistical outliers.
         </p>
+      </div>
+
+      {/* Unified 4 KPI Metrics Cards (Matching Trend Connectors) */}
+      <div className="grid gap-4 sm:grid-cols-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs text-muted-foreground">Total Scraped</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="font-mono text-2xl font-bold">{totalScraped}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs text-muted-foreground">Shortlisted (&gt;=3x)</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="font-mono text-2xl font-bold text-emerald-500">{totalShortlisted}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs text-muted-foreground">Dropped</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="font-mono text-2xl font-bold text-amber-500">{totalDropped}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs text-muted-foreground">Avg Multiplier Score</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="font-mono text-2xl font-bold">{avgMultiplier}x</p>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Analyze Form */}
@@ -130,29 +217,24 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
             </div>
             <Button type="submit" disabled={running}>
               <Search className="mr-2 h-4 w-4" />
-              {running ? "Analyzing 20 uploads..." : "Analyze Last 20 Uploads"}
+              {running ? "Analyzing 20 Shorts..." : "Analyze Last 20 Shorts"}
             </Button>
           </form>
           {running && liveStage && (
             <p className="text-xs font-medium text-primary animate-pulse">{liveStage}</p>
           )}
-          {error && <p className="text-sm text-red-500">{error}</p>}
+          {error && <p className="text-sm text-rose-500">{error}</p>}
         </CardContent>
       </Card>
 
       {/* Level 1: Grouped View */}
       {!selectedRun ? (
         <div id="grouped" className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Grouped Creator Runs ({analyses.length})</h2>
-            <span className="text-xs text-muted-foreground">
-              {totalAnalyzedVideos} videos analyzed · {totalShortlisted} outliers shortlisted
-            </span>
-          </div>
+          <h2 className="text-lg font-semibold">Analyzed Creators ({analyses.length})</h2>
           {analyses.length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-sm text-muted-foreground">
-                No creator analyses yet. Enter a YouTube channel or Shorts URL above to begin.
+                No creator analyses yet. Enter a YouTube Shorts URL above to begin.
               </CardContent>
             </Card>
           ) : (
@@ -166,19 +248,41 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                   }}
                   className="cursor-pointer transition-colors hover:border-primary"
                 >
-                  <CardHeader className="pb-2">
-                    <CardTitle className="flex items-center justify-between text-base">
-                      <span className="truncate">{run.creator_handle}</span>
+                  <CardHeader className="flex flex-row items-start justify-between pb-2">
+                    <CardTitle className="flex items-center gap-2 text-base truncate">
                       <TrendingUp className="h-4 w-4 shrink-0 text-primary" />
+                      <span className="truncate">{run.creator_handle}</span>
                     </CardTitle>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={(e) => handleDeleteCreatorRun(run.id, e)}
+                      title="Delete creator analysis"
+                    >
+                      <Trash2 className="h-4 w-4 text-rose-400" />
+                    </Button>
                   </CardHeader>
                   <CardContent className="space-y-1 text-xs text-muted-foreground">
-                    <div>Sample: {run.sample_size} uploads</div>
+                    <div>Sample: {run.sample_size} Shorts</div>
                     <div>Median: {run.median_views.toLocaleString()} views</div>
                     <div>3x Threshold: {run.threshold_views.toLocaleString()} views</div>
-                    <div className="flex gap-2 pt-2">
-                      <Badge variant="default">{run.shortlisted_count} shortlisted</Badge>
-                      <Badge variant="warning">{run.dropped_count} dropped</Badge>
+                    <div className="flex items-center justify-between pt-2">
+                      <div className="flex gap-1.5">
+                        <Badge variant="success">{run.shortlisted_count} shortlisted</Badge>
+                        <Badge variant="warning">{run.dropped_count} dropped</Badge>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={repollingId === run.id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRepoll(run.id);
+                        }}
+                      >
+                        <RefreshCw className={`mr-1 h-3 w-3 ${repollingId === run.id ? "animate-spin" : ""}`} />
+                        Poll
+                      </Button>
                     </div>
                   </CardContent>
                 </Card>
@@ -205,11 +309,11 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={repolling}
+                disabled={repollingId === selectedRun.id}
                 onClick={() => handleRepoll(selectedRun.id)}
               >
-                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${repolling ? "animate-spin" : ""}`} />
-                {repolling ? "Polling..." : "Poll Again (New Shorts)"}
+                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${repollingId === selectedRun.id ? "animate-spin" : ""}`} />
+                {repollingId === selectedRun.id ? "Polling..." : "Poll Again (Update & Append)"}
               </Button>
               {(["all", "shortlisted", "dropped"] as const).map((tab) => (
                 <Button
@@ -243,7 +347,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
           <Card>
             <CardHeader>
               <CardTitle className="text-base">
-                {selectedRun.creator_handle} — {selectedRun.sample_size} Uploads (Median:{" "}
+                {selectedRun.creator_handle} — {selectedRun.sample_size} Shorts (Median:{" "}
                 {selectedRun.median_views.toLocaleString()} · 3x: {selectedRun.threshold_views.toLocaleString()})
               </CardTitle>
             </CardHeader>
@@ -251,31 +355,48 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-border text-xs text-muted-foreground">
                   <tr>
-                    <th className="py-2 pr-3">Video Title</th>
-                    <th className="py-2 pr-3">Views</th>
-                    <th className="py-2 pr-3">Multiplier</th>
-                    <th className="py-2">Status</th>
+                    <th className="py-2 pr-3 cursor-pointer" onClick={() => toggleSort("title")}>
+                      <span className="inline-flex items-center gap-1">
+                        Short Title <ArrowUpDown className="h-3 w-3" />
+                      </span>
+                    </th>
+                    <th className="py-2 pr-3 cursor-pointer" onClick={() => toggleSort("views")}>
+                      <span className="inline-flex items-center gap-1">
+                        Views <ArrowUpDown className="h-3 w-3" />
+                      </span>
+                    </th>
+                    <th className="py-2 pr-3 cursor-pointer" onClick={() => toggleSort("multiplier")}>
+                      <span className="inline-flex items-center gap-1">
+                        Multiplier <ArrowUpDown className="h-3 w-3" />
+                      </span>
+                    </th>
+                    <th className="py-2 cursor-pointer" onClick={() => toggleSort("status")}>
+                      <span className="inline-flex items-center gap-1">
+                        Status / Drop Reason <ArrowUpDown className="h-3 w-3" />
+                      </span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {selectedRun.videos
-                    .filter((v) => videoFilter === "all" || v.status === videoFilter)
-                    .map((v, i) => (
-                      <tr
-                        key={`${v.video_id}-${i}`}
-                        onClick={() => setSelectedVideo(v)}
-                        className="cursor-pointer border-b border-border/50 hover:bg-muted/50"
-                      >
-                        <td className="py-2.5 pr-3 font-medium">{v.title}</td>
-                        <td className="py-2.5 pr-3 font-mono">{v.views.toLocaleString()}</td>
-                        <td className="py-2.5 pr-3 font-mono">{v.multiplier}x</td>
-                        <td className="py-2.5">
-                          <Badge variant={v.status === "shortlisted" ? "default" : "warning"}>
-                            {v.status}
-                          </Badge>
-                        </td>
-                      </tr>
-                    ))}
+                  {visibleVideos.map((v, i) => (
+                    <tr
+                      key={`${v.video_id}-${i}`}
+                      onClick={() => setSelectedVideo(v)}
+                      className="cursor-pointer border-b border-border/50 hover:bg-muted/50 align-top"
+                    >
+                      <td className="py-2.5 pr-3 font-medium">{v.title}</td>
+                      <td className="py-2.5 pr-3 font-mono">{v.views.toLocaleString()}</td>
+                      <td className="py-2.5 pr-3 font-mono">{v.multiplier}x</td>
+                      <td className="py-2.5">
+                        <Badge variant={v.status === "shortlisted" ? "success" : "warning"}>
+                          {v.status}
+                        </Badge>
+                        {v.drop_reason && (
+                          <p className="mt-1 text-xs text-muted-foreground">{v.drop_reason}</p>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </CardContent>
@@ -283,7 +404,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
         </div>
       )}
 
-      {/* Level 3: Right-Side Overlay Drawer for Individual Video */}
+      {/* Level 3: Right-Side Overlay Drawer for Individual Short */}
       {selectedVideo && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div className="fixed inset-0 bg-black/50" onClick={() => setSelectedVideo(null)} />
@@ -314,8 +435,8 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
 
               <div className="flex flex-wrap gap-2">
                 <Badge variant="outline">{selectedVideo.views.toLocaleString()} views</Badge>
-                <Badge variant="secondary">{selectedVideo.multiplier}x median</Badge>
-                <Badge variant={selectedVideo.status === "shortlisted" ? "default" : "warning"}>
+                <Badge variant="info">{selectedVideo.multiplier}x median</Badge>
+                <Badge variant={selectedVideo.status === "shortlisted" ? "success" : "warning"}>
                   {selectedVideo.status}
                 </Badge>
               </div>
@@ -331,7 +452,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
               </div>
 
               {selectedVideo.drop_reason && (
-                <div className="rounded-md bg-amber-500/10 p-3 text-xs text-amber-600">
+                <div className="rounded-md bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-300">
                   <strong>Drop Reason:</strong> {selectedVideo.drop_reason}
                 </div>
               )}

@@ -18,6 +18,7 @@ import {
   Clock,
   Lock,
   MessageSquarePlus,
+  Trash2,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -44,6 +45,7 @@ interface SwipeDeckProps {
   onReject: (job: PipelineJob, reason: string) => Promise<void>;
   onRevise: (job: PipelineJob, feedback: string) => Promise<void>;
   onDefer?: (job: PipelineJob) => Promise<void> | void;
+  onDelete?: (job: PipelineJob) => Promise<void>;
   onNotify?: (message: string) => void;
 }
 
@@ -54,6 +56,7 @@ export function SwipeDeck({
   onReject,
   onRevise,
   onDefer,
+  onDelete,
   onNotify,
 }: SwipeDeckProps) {
   const actionableSignature = jobs
@@ -263,14 +266,28 @@ export function SwipeDeck({
 
             <div className="flex items-center justify-between border-t border-border/60 pt-3 text-xs text-muted-foreground">
               <span>{queue.length} in queue</span>
-              {assetKey && (
-                <AssetActions
-                  assetKey={assetKey}
-                  title={topJob.topic_title}
-                  accessToken={accessToken}
-                  onNotify={onNotify}
-                />
-              )}
+              <div className="flex items-center gap-2">
+                {assetKey && (
+                  <AssetActions
+                    assetKey={assetKey}
+                    title={topJob.topic_title}
+                    accessToken={accessToken}
+                    onNotify={onNotify}
+                  />
+                )}
+                {onDelete && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => onDelete(topJob)}
+                    aria-label={`Delete ${topJob.topic_title}`}
+                    className="h-7 px-2 text-rose-400 hover:text-rose-500"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </div>
             </div>
           </motion.div>
         </AnimatePresence>

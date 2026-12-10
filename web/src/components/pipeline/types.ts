@@ -25,6 +25,8 @@ export interface PipelineArtifacts {
   hooks_audio?: string[];
   audio_status?: string;
   audio_error?: string | null;
+  current_substep?: string | null;
+  task_logs?: Array<{ step: string; status: string; detail: string; timestamp: string }>;
   [key: string]: unknown;
 }
 
@@ -51,6 +53,7 @@ export const KANBAN_COLUMNS: Array<{ key: PipelineStage; label: string }> = [
   { key: "AVATAR_RENDERING", label: "Avatar Rendering" },
   { key: "READY_TO_PUBLISH", label: "Ready to Publish" },
   { key: "PUBLISHED_LIVE", label: "Published & Live" },
+  { key: "ARCHIVED_REJECTED", label: "Archived / Rejected" },
 ];
 
 export const STAGE_LABELS: Record<string, string> = {
@@ -93,7 +96,13 @@ export function countJobAssets(artifacts?: PipelineArtifacts | null): number {
 }
 
 export function getNextActionForStage(stage: string, artifacts?: PipelineArtifacts | null): string {
-  if (artifacts?.audio_status === "error") return "Fix VoiceStudio ID / Retry Audio";
+  if (artifacts?.audio_status === "error") return "Error: Fix VoiceStudio ID / Retry";
+  if (artifacts?.audio_status === "generating" || artifacts?.audio_status === "synthesizing") {
+    return artifacts?.current_substep || "Generating audio via VoiceStudio...";
+  }
+  if (artifacts?.current_substep && stage !== "VOICE_AUDITION" && stage !== "STORYBOARD_VISUALS") {
+    return artifacts.current_substep;
+  }
   switch (stage) {
     case "IDEA_INBOX":
       return "Next: Auto-advance to Script & Voice";

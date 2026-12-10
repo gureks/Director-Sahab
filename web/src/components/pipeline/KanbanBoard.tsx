@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Lock, RotateCcw } from "lucide-react";
+import { ArrowRight, Lock, RotateCcw, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AssetActions } from "@/components/pipeline/AssetActions";
@@ -20,6 +20,7 @@ interface KanbanBoardProps {
   busyJobId: string | null;
   onApprove: (job: PipelineJob) => Promise<void>;
   onRollback: (job: PipelineJob) => Promise<void>;
+  onDelete?: (job: PipelineJob) => Promise<void>;
   onNotify?: (message: string) => void;
 }
 
@@ -29,6 +30,7 @@ export function KanbanBoard({
   busyJobId,
   onApprove,
   onRollback,
+  onDelete,
   onNotify,
 }: KanbanBoardProps) {
   return (
@@ -119,18 +121,33 @@ export function KanbanBoard({
                       )}
 
                       <div className="mt-3 flex items-center justify-between gap-1.5 border-t border-border/60 pt-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={isBusy || !canRollback}
-                          onClick={() => onRollback(job)}
-                          aria-label={`Rollback ${job.topic_title}`}
-                          className="h-7 gap-1 px-2 text-xs text-muted-foreground"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Rollback
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={isBusy || !canRollback}
+                            onClick={() => onRollback(job)}
+                            aria-label={`Rollback ${job.topic_title}`}
+                            className="h-7 gap-1 px-2 text-xs text-muted-foreground"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Rollback
+                          </Button>
+                          {onDelete && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={() => onDelete(job)}
+                              aria-label={`Delete ${job.topic_title}`}
+                              className="h-7 px-1.5 text-rose-400 hover:text-rose-500"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </div>
 
                         {canApprove && (
                           <Button

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   AlertCircle,
   ArrowLeft,
   Check,
@@ -13,7 +14,9 @@ import {
   MessageSquarePlus,
   PlayCircle,
   Sparkles,
+  Trash2,
   Volume2,
+  X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useNotifications } from "@/components/NotificationsProvider";
@@ -46,6 +49,8 @@ export interface JobDetailData {
     artifacts?: {
       audio_status?: string;
       audio_error?: string | null;
+      current_substep?: string | null;
+      task_logs?: Array<{ step: string; status: string; detail: string; timestamp: string }>;
       hooks_audio?: string[];
       body_audio_key?: string;
     };
@@ -81,16 +86,6 @@ export interface JobDetailData {
   }>;
 }
 
-function getNextUserAction(stage: string, hasRevisions: boolean, audioStatus?: string): string {
-  if (!hasRevisions || stage === "IDEA_INBOX") return "Next: Auto-advance to Script & Voice Audition";
-  if (stage === "SCRIPT_REVIEW" && audioStatus !== "ready") return "Next: Synthesize Voice Audition Audio";
-  if (stage === "VOICE_AUDITION") return "Next (HITL Gate): Listen & Approve Winning Hook (1, 2, or 3)";
-  if (stage === "STORYBOARD_VISUALS") return "Next (Zero-Dollar Gate): Approve Storyboard to unlock HeyGen";
-  if (stage === "AVATAR_RENDERING") return "Next: Awaiting HeyGen Avatar Render";
-  if (stage === "READY_TO_PUBLISH") return "Next: Schedule or Publish Video";
-  return "Completed";
-}
-
 export function JobDetailClient({
   initialDetail,
   accessToken,
@@ -104,6 +99,7 @@ export function JobDetailClient({
   const [runningAuto, setRunningAuto] = useState(false);
   const [approvingHook, setApprovingHook] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
+  const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
   const [editTitle, setEditTitle] = useState(initialDetail.job.topic_title);
   const [editRate, setEditRate] = useState(String(initialDetail.job.speech_rate_override ?? "1.15"));
   const [savingEdit, setSavingEdit] = useState(false);
@@ -114,8 +110,11 @@ export function JobDetailClient({
   const currentIdx = PIPELINE_STAGES.findIndex((s) => s.key === detail.job.stage);
   const audioStatus = detail.job.artifacts?.audio_status;
   const audioError = detail.job.artifacts?.audio_error;
+  const currentSubstep = detail.job.artifacts?.current_substep;
+  const taskLogs = detail.job.artifacts?.task_logs || [];
   const hooksCount = detail.job.artifacts?.hooks_audio?.length || 0;
   const totalAssets = hooksCount + (detail.job.artifacts?.body_audio_key ? 1 : 0);
+  const audioReady = audioStatus === "ready" && totalAssets > 0;
 
   const refreshDetail = async () => {
     const fresh = await apiFetch<JobDetailData>(`/api/v1/seeds/jobs/${detail.job.id}`, accessToken);
@@ -130,12 +129,12 @@ export function JobDetailClient({
       notifs?.pushNotification({
         level: "info",
         title: "Auto-Pipeline Started",
-        message: "Generating 3 hooks and synthesizing VoiceStudio audio...",
+        message: "Generating script & synthesizing VoiceStudio audio...",
         job_id: detail.job.id,
       });
       setTimeout(() => {
         refreshDetail().catch(() => {});
-      }, 2500);
+      }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Auto-advance failed");
     } finally {
@@ -144,32 +143,40 @@ export function JobDetailClient({
   };
 
   const handleApproveHook = async (hookIndex: number) => {
+    if (!audioReady) return;
     setApprovingHook(hookIndex);
     setError(null);
     try {
-      const res = await apiFetch<{ next_job_id?: string | null }>(
-        `/api/v1/seeds/jobs/${detail.job.id}/approve-hook`,
-        accessToken,
-        {
-          method: "POST",
-          body: JSON.stringify({ hook_index: hookIndex }),
-        }
-      );
+      await apiFetch(`/api/v1/seeds/jobs/${detail.job.id}/approve-hook`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({ hook_index: hookIndex }),
+      });
       await refreshDetail();
       notifs?.pushNotification({
         level: "success",
         title: `Hook ${hookIndex} Approved`,
-        message: "Approved across revisions. Moving to next job in queue...",
+        message: "Approved across revisions. Job advanced to Storyboard & Visuals.",
         job_id: detail.job.id,
         stage: "STORYBOARD_VISUALS",
       });
-      if (res.next_job_id) {
-        router.push(`/jobs/${res.next_job_id}`);
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Hook approval failed");
     } finally {
       setApprovingHook(null);
+    }
+  };
+
+  const handleDeleteJob = async () => {
+    try {
+      await apiFetch(`/api/v1/seeds/jobs/${detail.job.id}`, accessToken, { method: "DELETE" });
+      notifs?.pushNotification({
+        level: "info",
+        title: "Job Deleted",
+        message: `Removed ${detail.job.topic_title}`,
+      });
+      router.push("/pipeline");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete job");
     }
   };
 
@@ -187,12 +194,6 @@ export function JobDetailClient({
       });
       await refreshDetail();
       setEditing(false);
-      notifs?.pushNotification({
-        level: "success",
-        title: "Job Updated",
-        message: "Topic title and speech rate saved.",
-        job_id: detail.job.id,
-      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update job");
     } finally {
@@ -224,15 +225,13 @@ export function JobDetailClient({
       return (
         <Button onClick={handleAutoAdvance} disabled={runningAuto}>
           <Sparkles className="mr-2 h-4 w-4" />
-          {runningAuto ? "Running to Voice Audition..." : "Auto-Advance to Voice Audition"}
+          {runningAuto ? "Generating Audio..." : "Run Auto-Pipeline to Voice Audition"}
         </Button>
       );
     }
-    if (detail.job.stage === "VOICE_AUDITION") {
+    if (detail.job.stage === "VOICE_AUDITION" && audioReady) {
       return (
-        <Button
-          onClick={() => document.getElementById("hooks-section")?.scrollIntoView({ behavior: "smooth" })}
-        >
+        <Button onClick={() => document.getElementById("hooks-section")?.scrollIntoView({ behavior: "smooth" })}>
           <PlayCircle className="mr-2 h-4 w-4" />
           Audition & Approve Hook Below
         </Button>
@@ -241,64 +240,81 @@ export function JobDetailClient({
     return (
       <Button variant="secondary" onClick={handleAutoAdvance} disabled={runningAuto}>
         <Sparkles className="mr-2 h-4 w-4" />
-        Re-Run Script & Voice Audition
+        {audioStatus === "generating" ? "Generating Audio..." : "Re-Run Script & Audio"}
       </Button>
     );
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1.5">
           <Link href="/pipeline" className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-1 h-3.5 w-3.5" /> Back to Gate Dashboard
           </Link>
           <h1 className="text-2xl font-bold tracking-tight">{detail.job.topic_title}</h1>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{detail.job.creator_handle}</Badge>
+            <Badge variant="info">{detail.job.creator_handle}</Badge>
             <Badge variant="default">{detail.job.stage}</Badge>
-            <Badge variant="outline">Rev {detail.job.active_revision}</Badge>
-            <Badge variant="outline">{totalAssets} audio assets</Badge>
+            <Badge variant="secondary">Rev {detail.job.active_revision}</Badge>
+            <Badge variant={totalAssets > 0 ? "success" : "outline"}>{totalAssets} audio assets</Badge>
             {detail.job.selected_hook_index && (
-              <Badge variant="outline">Selected Hook #{detail.job.selected_hook_index}</Badge>
+              <Badge variant="success">Approved Hook #{detail.job.selected_hook_index}</Badge>
             )}
           </div>
-          <p className="text-xs font-medium text-primary pt-1">
-            {getNextUserAction(detail.job.stage, detail.revisions.length > 0, audioStatus)}
-          </p>
+          {currentSubstep && (
+            <p className="text-xs font-medium text-sky-600 dark:text-sky-400">
+              Sub-step: {currentSubstep}
+            </p>
+          )}
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setEditing((v) => !v)}>
-            <Edit3 className="mr-2 h-4 w-4" />
-            Edit Job Details
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => setTaskDrawerOpen(true)}>
+            <Activity className="mr-1.5 h-4 w-4" />
+            Task Details ({taskLogs.length})
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
+            <Edit3 className="mr-1.5 h-4 w-4" />
+            Edit
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleDeleteJob} className="text-rose-500">
+            <Trash2 className="mr-1.5 h-4 w-4" />
+            Delete
           </Button>
           {renderPrimaryCta()}
         </div>
       </div>
 
       {/* Audio Synthesis Status Banner */}
-      <Card className={audioStatus === "error" ? "border-red-500/50 bg-red-500/5" : "bg-muted/30"}>
+      <Card
+        className={
+          audioStatus === "error"
+            ? "border-rose-500/40 bg-rose-500/5"
+            : audioStatus === "ready"
+              ? "border-emerald-500/40 bg-emerald-500/5"
+              : "border-sky-500/30 bg-sky-500/5"
+        }
+      >
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
           <div className="flex items-center gap-2.5">
             {audioStatus === "error" ? (
-              <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
+              <AlertCircle className="h-5 w-5 text-rose-500 shrink-0" />
             ) : (
               <Volume2 className="h-5 w-5 text-primary shrink-0" />
             )}
             <div>
               <p className="font-semibold">
-                VoiceStudio Audio Status:{" "}
-                <span className="uppercase">{audioStatus || "pending"}</span> ({totalAssets} files)
+                VoiceStudio Audio:{" "}
+                <span className="uppercase">
+                  {audioStatus === "generating" ? "generating audio" : audioStatus || "generating audio"}
+                </span>{" "}
+                ({totalAssets} files)
               </p>
-              {audioError && <p className="text-xs text-red-500">{audioError}</p>}
+              {audioError && <p className="text-xs text-rose-500">{audioError}</p>}
             </div>
           </div>
           {detail.job.artifacts?.body_audio_key && (
-            <audio
-              controls
-              className="h-8 max-w-xs"
-              src={`/api/assets/${detail.job.artifacts.body_audio_key}`}
-            />
+            <audio controls className="h-8 max-w-xs" src={`/api/assets/${detail.job.artifacts.body_audio_key}`} />
           )}
         </CardContent>
       </Card>
@@ -375,7 +391,7 @@ export function JobDetailClient({
         </CardContent>
       </Card>
 
-      {error && <p className="text-sm text-red-500">{error}</p>}
+      {error && <p className="text-sm text-rose-500">{error}</p>}
 
       {/* 48h Delta-Proof & Extracted Facts */}
       <Card>
@@ -385,7 +401,7 @@ export function JobDetailClient({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          <p className="font-medium text-emerald-600">
+          <p className="font-medium text-emerald-600 dark:text-emerald-400">
             Delta Metric: {detail.topic_seed.delta_proof?.delta_48h_metric || "N/A"}
           </p>
           {detail.topic_seed.delta_proof?.verification_notes && (
@@ -409,7 +425,7 @@ export function JobDetailClient({
         <CardContent className="space-y-4">
           {detail.revisions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No script generated yet. Click &quot;Auto-Advance to Voice Audition&quot; above.
+              No script generated yet. Click &quot;Run Auto-Pipeline to Voice Audition&quot; above.
             </p>
           ) : (
             detail.revisions.map((rev) => (
@@ -417,7 +433,7 @@ export function JobDetailClient({
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="outline">Revision {rev.revision_number}</Badge>
                   {rev.hooks?.[0]?.hook_framework && (
-                    <Badge variant="secondary">Primary Framework: {rev.hooks[0].hook_framework}</Badge>
+                    <Badge variant="info">Framework: {rev.hooks[0].hook_framework}</Badge>
                   )}
                 </div>
                 <div className="grid gap-3 md:grid-cols-3">
@@ -435,7 +451,7 @@ export function JobDetailClient({
                           <div className="flex items-center justify-between gap-1">
                             <span className="font-semibold">Hook {hookNum}</span>
                             {h.attention_score != null && (
-                              <Badge variant="outline">Attn: {h.attention_score}/100</Badge>
+                              <Badge variant="warning">Attn: {h.attention_score}/100</Badge>
                             )}
                           </div>
                           {h.hook_framework && (
@@ -446,25 +462,23 @@ export function JobDetailClient({
                           <p>{h.display_text}</p>
                           <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
                           {h.audio_key && (
-                            <audio
-                              controls
-                              className="mt-2 h-8 w-full"
-                              src={`/api/assets/${h.audio_key}`}
-                            />
+                            <audio controls className="mt-2 h-8 w-full" src={`/api/assets/${h.audio_key}`} />
                           )}
                         </div>
                         <Button
                           size="sm"
                           variant={isSelected ? "secondary" : "default"}
-                          disabled={approvingHook === hookNum}
+                          disabled={!audioReady || approvingHook === hookNum}
                           onClick={() => handleApproveHook(hookNum)}
                         >
                           <Check className="mr-1.5 h-3.5 w-3.5" />
-                          {approvingHook === hookNum
-                            ? "Approving..."
-                            : isSelected
-                              ? `Hook ${hookNum} Approved`
-                              : `Approve Hook ${hookNum}`}
+                          {!audioReady
+                            ? "Generating audio..."
+                            : approvingHook === hookNum
+                              ? "Approving..."
+                              : isSelected
+                                ? `Hook ${hookNum} Approved`
+                                : `Approve Hook ${hookNum}`}
                         </Button>
                       </div>
                     );
@@ -515,6 +529,54 @@ export function JobDetailClient({
           )}
         </CardContent>
       </Card>
+
+      {/* Background Task Details Side Drawer (Progressive Disclosure) */}
+      {taskDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setTaskDrawerOpen(false)} />
+          <aside
+            role="dialog"
+            aria-label="Background Task Details"
+            className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-border bg-card p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <h3 className="font-semibold flex items-center gap-2">
+                <Activity className="h-4 w-4 text-primary" />
+                Background Task Sub-Steps
+              </h3>
+              <Button variant="ghost" size="sm" onClick={() => setTaskDrawerOpen(false)}>
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="mt-4 flex-1 space-y-2.5 overflow-y-auto">
+              {taskLogs.length === 0 ? (
+                <p className="py-8 text-center text-xs text-muted-foreground">
+                  No background sub-steps logged yet.
+                </p>
+              ) : (
+                taskLogs.map((log, idx) => (
+                  <div key={idx} className="rounded-lg border border-border p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold">{log.step}</span>
+                      <Badge
+                        variant={
+                          log.status === "error" ? "destructive" : log.status === "done" ? "success" : "info"
+                        }
+                      >
+                        {log.status}
+                      </Badge>
+                    </div>
+                    <p className="text-muted-foreground">{log.detail}</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {new Date(log.timestamp).toLocaleTimeString()}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

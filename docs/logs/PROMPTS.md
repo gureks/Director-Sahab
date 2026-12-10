@@ -150,3 +150,25 @@
   - Added `/api/assets/[...key]` audio proxy, collapsible `SidebarNav`, persistent `NotificationsProvider` (unread/read highlight + manual Clear), dynamic CTAs + next-action + asset counts across Kanban/Table/Swipe/`/jobs/[id]`, `ConnectorsClient` source filter + sorting, and `OutliersClient` Poll Again button.
   - Added `BL-003` & `BL-004` to `docs/plan/BACKLOG.md`.
 - **Decisions Triggered:** Stateless JWT auth on SSE streams; localStorage-persisted notifications with manual clear.
+
+## P-009
+- **Date/Time (IST):** 2026-12-10 20:25 IST
+- **Phase / Type:** Phase 3 Final UAT Polish, VoiceStudio Fix, Anomaly Recovery & UI Alignment
+- **Prompt:**
+> 1. There should be a delete job option as well. OR a rejected bucket. visible across all views, table, kanban, individual, and swipe cards.
+> 2. Clicking on approve hook on any individual job page, it gives a toast and redirects to next job. It should stay on the same job with the status update visible.
+> 3. When I said "The next action should ideally be in the CTA. The next action in process, and next user action should be visible across all job views in tables kanban cards and individually. " I meant not the phase of video generation, rather the background running task is at which sub-step.
+> 4. In docs/examples, I've added to persona guidelines for both creators. I think user should be able to set features extract from these in the edit/add creators mode, so that creator voice and tone can be established in greater depth for script generation. If not now, then do this in next phase.
+> 5. VoiceStudio Audio Status: error (0 files) VoiceStudio body failed after 3 attempts: for job ID - 37b79b18-db36-47af-b8eb-185763fbf173. Please debug and fix permenantly. Ideally hook shouldn't be approved before audio is generated, the script should be visible, but hook approve button should be disabled, and status should show "generating audio"
+> 6. Can we have a view of background running tasks in detail in the individual jobs section? Make sure progressive disclosure is applied, using side drawer or on-click.
+> 7. In Creator outlier analysis, there should be an option to delete creator. Also polling again should update the metrics of already existing videos.
+> 8. Just like trend analysis - give Total Scraped, Shortlisted, Dropped, Avg Relevance Score for Creator Analysis as well.
+> 9. Creator Analysis and Trend Analysis should ideally view and work exactly the same on the frontend for the user.
+> 10. For old existing jobs created in previous development phases, I was able to move the job to audio generation step, even when the script was not generated. How to handle this? If this case happens, should we detect the anamoly and move it back to the step it was missing and retry in background from there?
+> 11. Apart from the primary color, use surface colors, accent colors, tags, pills, and other meaningful colors to build a stronger cognitive understanding of the UI, and better UX.
+
+- **Outputs:**
+  - Fixed VoiceStudio synthesis (`POST /generate` -> `GET /audio/{audio_path}` real `.wav` download + `300s` timeout), added `artifacts.current_substep`, `artifacts.task_logs`, anomaly recovery when script is missing, and `DELETE /jobs/{id}` & `DELETE /outliers/{id}` + re-poll metric updates.
+  - Updated `/jobs/[id]` to stay on the same job on hook approval, disable Approve Hook while `audio_status !== "ready"` ("Generating audio..."), and added a Right-Side Background Task Sub-Steps Drawer.
+  - Added `ARCHIVED_REJECTED` Kanban bucket, Delete Job across Kanban/Tabular/Swipe/`/jobs/[id]`, rich semantic Badge colors, unified Outliers/Trends 4-card KPIs & sorting, and `BL-005` (`docs/examples/` persona extractor) in `docs/plan/BACKLOG.md`.
+- **Decisions Triggered:** Stay on same job on hook approval; disable hook approval until audio is ready; anomaly auto-recovery from missing script stage.

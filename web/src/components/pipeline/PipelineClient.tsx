@@ -90,6 +90,19 @@ export function PipelineClient({
     }
   };
 
+  const handleDelete = async (job: PipelineJob) => {
+    setBusyJobId(job.id);
+    try {
+      await apiFetch(`/api/v1/pipeline/jobs/${job.id}`, accessToken, { method: "DELETE" });
+      await refreshJobs();
+      notify(`Deleted "${job.topic_title}"`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Delete failed", "error");
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
   const handleReject = async (job: PipelineJob, reason: string) => {
     setBusyJobId(job.id);
     try {
@@ -253,6 +266,7 @@ export function PipelineClient({
           busyJobId={busyJobId}
           onApprove={handleApprove}
           onRollback={handleRollback}
+          onDelete={handleDelete}
           onNotify={(msg) => notify(msg)}
         />
       )}
@@ -262,6 +276,7 @@ export function PipelineClient({
           jobs={jobs}
           accessToken={accessToken}
           onBulkTransition={handleBulkTransition}
+          onDelete={handleDelete}
           onNotify={(msg) => notify(msg)}
         />
       )}
@@ -274,6 +289,7 @@ export function PipelineClient({
           onReject={handleReject}
           onRevise={handleRevise}
           onDefer={handleDefer}
+          onDelete={handleDelete}
           onNotify={(msg) => notify(msg)}
         />
       )}
