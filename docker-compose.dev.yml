@@ -59,6 +59,7 @@ services:
   voicestudio:
     image: palashdeb/omnivoice-studio:stable
     platform: linux/amd64
+    profiles: ["docker-voicestudio"]
     environment:
       OMNIVOICE_API_KEY: ${OMNIVOICE_API_KEY:-dev-omnivoice-key}
       OMNIVOICE_DATA_DIR: /app/omnivoice_data

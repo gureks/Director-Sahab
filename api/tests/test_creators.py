@@ -3,6 +3,20 @@ from httpx import AsyncClient
 
 
 @pytest.mark.asyncio
+async def test_cors_preflight_localhost_3001(client: AsyncClient) -> None:
+    preflight = await client.options(
+        "/api/v1/creators",
+        headers={
+            "Origin": "http://localhost:3001",
+            "Access-Control-Request-Method": "PATCH",
+            "Access-Control-Request-Headers": "Authorization,Content-Type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "http://localhost:3001"
+
+
+@pytest.mark.asyncio
 async def test_seeded_creators_and_crud(client: AsyncClient, auth_headers: dict[str, str]) -> None:
     # Seeded creators exist
     list_resp = await client.get("/api/v1/creators", headers=auth_headers)

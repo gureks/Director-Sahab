@@ -10,7 +10,7 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       S3_BUCKET: ${S3_BUCKET:-director-sahab}
-      VOICESTUDIO_BASE_URL: ${VOICESTUDIO_BASE_URL:-http://voicestudio:3900}
+      VOICESTUDIO_BASE_URL: ${VOICESTUDIO_BASE_URL:-http://host.docker.internal:3900}
       OMNIVOICE_API_KEY: ${OMNIVOICE_API_KEY}
       JWT_SECRET: ${JWT_SECRET}
       ADMIN_EMAIL: ${ADMIN_EMAIL}
@@ -38,7 +38,7 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY}
       S3_SECRET_KEY: ${S3_SECRET_KEY}
       S3_BUCKET: ${S3_BUCKET:-director-sahab}
-      VOICESTUDIO_BASE_URL: ${VOICESTUDIO_BASE_URL:-http://voicestudio:3900}
+      VOICESTUDIO_BASE_URL: ${VOICESTUDIO_BASE_URL:-http://host.docker.internal:3900}
       OMNIVOICE_API_KEY: ${OMNIVOICE_API_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}

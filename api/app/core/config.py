@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = "admin@directorsahab.dev"
     ADMIN_PASSWORD: str = "change-me-in-production"
 
-    CORS_ORIGINS: str = "http://localhost:3000"
+    CORS_ORIGINS: str = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
 
     DEFAULT_LLM_MODEL: str = "gemini-2.5-flash"
     USD_TO_INR_RATE: float = 92.69
