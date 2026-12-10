@@ -62,6 +62,14 @@ class OutlierAnalysisOut(BaseModel):
     videos: list[dict]
     shortlisted_count: int
     dropped_count: int
+    processing_steps: list[str] = Field(default_factory=list)
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class JobDetailOut(BaseModel):
+    job: ProductionJobOut
+    topic_seed: TopicSeedOut
+    revisions: list[dict] = Field(default_factory=list)
+    feedback_events: list[dict] = Field(default_factory=list)

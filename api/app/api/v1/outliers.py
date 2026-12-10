@@ -38,8 +38,21 @@ async def run_outlier_analysis(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    processing_steps = result.pop("processing_steps", [])
     record = OutlierAnalysis(workspace_id=auth.workspace_id, **result)
     db.add(record)
     await db.commit()
     await db.refresh(record)
-    return record
+    return OutlierAnalysisOut(
+        id=record.id,
+        creator_profile_url=record.creator_profile_url,
+        creator_handle=record.creator_handle,
+        sample_size=record.sample_size,
+        median_views=record.median_views,
+        threshold_views=record.threshold_views,
+        videos=record.videos,
+        shortlisted_count=record.shortlisted_count,
+        dropped_count=record.dropped_count,
+        processing_steps=processing_steps,
+        created_at=record.created_at,
+    )

@@ -60,3 +60,20 @@ async def test_seed_ingest_fanout_and_outlier_analysis(
         assert out["shortlisted_count"] == 2
         assert out["dropped_count"] == 18
         assert out["videos"][-1]["drop_reason"] is not None
+        assert len(out["processing_steps"]) >= 3
+
+    # Test Instagram informative error
+    ig_resp = await client.post(
+        "/api/v1/outliers/analyze",
+        headers=auth_headers,
+        json={"creator_profile_url": "https://www.instagram.com/gurek.work/", "sample_size": 20},
+    )
+    assert ig_resp.status_code == 400
+    assert "Instagram profile scraping" in ig_resp.json()["detail"]
+
+    # Test GET /api/v1/seeds/jobs/{job_id}
+    job_id = data["jobs"][0]["id"]
+    detail_resp = await client.get(f"/api/v1/seeds/jobs/{job_id}", headers=auth_headers)
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["job"]["id"] == job_id
+    assert detail_resp.json()["topic_seed"]["title"] == "Blackwell Ultra Benchmark"

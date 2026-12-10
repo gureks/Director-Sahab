@@ -22,6 +22,7 @@ async def invoke_stateless_llm(
     step_name: str,
     prompt: str,
     response_schema: dict[str, Any] | None = None,
+    use_google_search: bool = False,
     job_id: uuid.UUID | None = None,
     model_name: str | None = None,
 ) -> dict[str, Any]:
@@ -33,14 +34,16 @@ async def invoke_stateless_llm(
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{chosen_model}:generateContent"
     generation_config: dict[str, Any] = {"temperature": 0.2}
-    if response_schema is not None:
+    if response_schema is not None and not use_google_search:
         generation_config["responseMimeType"] = "application/json"
         generation_config["responseSchema"] = response_schema
 
-    payload = {
+    payload: dict[str, Any] = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": generation_config,
     }
+    if use_google_search:
+        payload["tools"] = [{"google_search": {}}]
 
     async with httpx.AsyncClient(timeout=60.0) as client:
         resp = await client.post(
@@ -80,7 +83,16 @@ async def invoke_stateless_llm(
 
     parsed: Any = raw_text
     if response_schema is not None and raw_text:
-        parsed = json.loads(raw_text)
+        cleaned = raw_text.strip()
+        if cleaned.startswith("```"):
+            cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        parsed = json.loads(cleaned)
+
+    grounding_queries = (
+        candidates[0].get("groundingMetadata", {}).get("webSearchQueries", [])
+        if candidates
+        else []
+    )
 
     return {
         "model_name": chosen_model,
@@ -89,5 +101,6 @@ async def invoke_stateless_llm(
         "cost_usd": str(cost_usd.quantize(Decimal("0.0001"))),
         "cost_inr": str(cost_inr),
         "fx_rate_used": str(fx_rate),
+        "grounding_queries": grounding_queries,
         "output": parsed,
     }

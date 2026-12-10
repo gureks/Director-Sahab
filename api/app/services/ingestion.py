@@ -57,21 +57,37 @@ async def run_delta_proof_fact_check(
         }
 
     prompt = (
-        "You are a technical fact-checker. Analyze the source below and extract:\n"
-        "1. A concise factual title\n"
-        "2. 3-5 verifiable key technical facts\n"
-        "3. A fresh 48-hour Delta-Proof metric, release, or benchmark update\n"
-        "4. fact_check_verdict ('verified' or 'needs_caution') and brief verification_notes.\n\n"
+        "You are a technical fact-checker with live Google Search access. "
+        "Verify the source below and return ONLY valid JSON with keys: "
+        '"title" (string), "key_facts" (array of 3-5 strings), '
+        '"delta_48h_metric" (string with a verified update/metric from the last 48h), '
+        '"fact_check_verdict" ("verified" or "needs_caution"), "verification_notes" (string).\n\n'
         f"Title hint: {title or 'N/A'}\nURL: {url or 'N/A'}\nSource:\n{source_text}"
     )
-    res = await invoke_stateless_llm(
-        db=db,
-        workspace_id=workspace_id,
-        step_name="delta_proof_fact_check",
-        prompt=prompt,
-        response_schema=DELTA_PROOF_SCHEMA,
-    )
-    return res["output"]
+    try:
+        res = await invoke_stateless_llm(
+            db=db,
+            workspace_id=workspace_id,
+            step_name="delta_proof_fact_check",
+            prompt=prompt,
+            response_schema=DELTA_PROOF_SCHEMA,
+            use_google_search=True,
+        )
+    except Exception:
+        res = await invoke_stateless_llm(
+            db=db,
+            workspace_id=workspace_id,
+            step_name="delta_proof_fact_check",
+            prompt=prompt,
+            response_schema=DELTA_PROOF_SCHEMA,
+            use_google_search=False,
+        )
+    out = res["output"]
+    if res.get("grounding_queries"):
+        out["verification_notes"] = (
+            f"{out.get('verification_notes', '')} [Grounded via Google Search: {', '.join(res['grounding_queries'][:3])}]"
+        ).strip()
+    return out
 
 
 async def ingest_topic_seed_and_fanout(
