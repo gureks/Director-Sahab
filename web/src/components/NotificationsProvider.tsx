@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CheckCircle2, Info, AlertCircle, X } from "lucide-react";
+import { Bell, CheckCircle2, Info, AlertCircle, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
@@ -14,6 +14,7 @@ export interface NotificationItem {
   job_id?: string | null;
   stage?: string | null;
   timestamp: string;
+  read?: boolean;
 }
 
 interface NotificationsCtx {
@@ -21,10 +22,12 @@ interface NotificationsCtx {
   unreadCount: number;
   drawerOpen: boolean;
   setDrawerOpen: (v: boolean) => void;
-  pushNotification: (n: Omit<NotificationItem, "id" | "timestamp">) => void;
-  clearUnread: () => void;
+  pushNotification: (n: Omit<NotificationItem, "id" | "timestamp" | "read">) => void;
+  markAllRead: () => void;
+  clearAll: () => void;
 }
 
+const STORAGE_KEY = "dss_notifications_v1";
 const Context = createContext<NotificationsCtx | null>(null);
 
 export function useNotifications() {
@@ -32,23 +35,42 @@ export function useNotifications() {
 }
 
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as NotificationItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [toasts, setToasts] = useState<NotificationItem[]>([]);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const pushNotification = (n: Omit<NotificationItem, "id" | "timestamp">) => {
-    const item: NotificationItem = {
-      ...n,
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      timestamp: new Date().toISOString(),
-    };
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notifications.slice(0, 50)));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [notifications]);
+
+  const addItem = (item: NotificationItem) => {
     setNotifications((prev) => [item, ...prev].slice(0, 50));
-    setUnreadCount((c) => c + 1);
     setToasts((prev) => [item, ...prev].slice(0, 3));
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== item.id));
     }, 5000);
+  };
+
+  const pushNotification = (n: Omit<NotificationItem, "id" | "timestamp" | "read">) => {
+    addItem({
+      ...n,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      timestamp: new Date().toISOString(),
+      read: false,
+    });
   };
 
   useEffect(() => {
@@ -57,12 +79,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     es.addEventListener("notification", (evt) => {
       try {
         const data = JSON.parse((evt as MessageEvent).data) as NotificationItem;
-        setNotifications((prev) => [data, ...prev].slice(0, 50));
-        setUnreadCount((c) => c + 1);
-        setToasts((prev) => [data, ...prev].slice(0, 3));
-        setTimeout(() => {
-          setToasts((prev) => prev.filter((t) => t.id !== data.id));
-        }, 5000);
+        addItem({ ...data, read: false });
       } catch {
         // ignore malformed SSE event
       }
@@ -70,11 +87,19 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
     return () => es.close();
   }, []);
 
-  const clearUnread = () => setUnreadCount(0);
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const markAllRead = () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  };
+
+  const clearAll = () => {
+    setNotifications([]);
+  };
 
   return (
     <Context.Provider
-      value={{ notifications, unreadCount, drawerOpen, setDrawerOpen, pushNotification, clearUnread }}
+      value={{ notifications, unreadCount, drawerOpen, setDrawerOpen, pushNotification, markAllRead, clearAll }}
     >
       {children}
 
@@ -113,7 +138,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
         ))}
       </div>
 
-      {/* Notifications Drawer */}
+      {/* Persistent Notifications Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
           <div className="fixed inset-0 bg-black/50" onClick={() => setDrawerOpen(false)} />
@@ -125,11 +150,19 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div className="flex items-center gap-2 font-semibold">
                 <Bell className="h-4 w-4 text-primary" />
-                <span>Background Activity</span>
+                <span>Background Activity ({notifications.length})</span>
               </div>
-              <Button variant="ghost" size="sm" onClick={() => setDrawerOpen(false)}>
-                <X className="h-4 w-4" />
-              </Button>
+              <div className="flex items-center gap-1">
+                {notifications.length > 0 && (
+                  <Button variant="ghost" size="sm" onClick={clearAll} title="Clear all notifications">
+                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                    Clear
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" onClick={() => setDrawerOpen(false)} aria-label="Close notifications">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
             <div className="mt-4 flex-1 space-y-2 overflow-y-auto">
               {notifications.length === 0 ? (
@@ -138,9 +171,17 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
                 </p>
               ) : (
                 notifications.map((n) => (
-                  <div key={n.id} className="rounded-lg border border-border p-3 text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold">{n.title}</span>
+                  <div
+                    key={n.id}
+                    className={`rounded-lg border border-border p-3 text-xs space-y-1 ${
+                      n.read ? "opacity-75" : "border-l-4 border-l-primary bg-primary/5"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold flex items-center gap-1.5">
+                        {!n.read && <span className="h-2 w-2 rounded-full bg-primary" />}
+                        {n.title}
+                      </span>
                       {n.stage && <Badge variant="outline">{n.stage}</Badge>}
                     </div>
                     <p className="text-muted-foreground">{n.message}</p>

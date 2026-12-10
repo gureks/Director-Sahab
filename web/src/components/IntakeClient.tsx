@@ -75,6 +75,7 @@ export function IntakeClient({
           title: title.trim() || null,
           raw_text: rawText.trim() || null,
           creator_ids: selectedCreators,
+          run_in_background: true,
         }),
       });
       setJobs((prev) => [...res.jobs, ...prev]);

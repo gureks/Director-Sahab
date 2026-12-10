@@ -21,6 +21,10 @@ export interface PipelineArtifacts {
   final_video_key?: string;
   video_key?: string;
   audio_key?: string;
+  body_audio_key?: string;
+  hooks_audio?: string[];
+  audio_status?: string;
+  audio_error?: string | null;
   [key: string]: unknown;
 }
 
@@ -71,6 +75,41 @@ export function extractPrimaryAssetKey(artifacts?: PipelineArtifacts | null): st
   const candidate =
     artifacts.final_video_key ||
     artifacts.video_key ||
-    artifacts.audio_key;
+    artifacts.body_audio_key ||
+    artifacts.audio_key ||
+    (Array.isArray(artifacts.hooks_audio) ? artifacts.hooks_audio[0] : undefined);
   return typeof candidate === "string" && candidate.trim().length > 0 ? candidate : null;
+}
+
+export function countJobAssets(artifacts?: PipelineArtifacts | null): number {
+  if (!artifacts) return 0;
+  let count = 0;
+  if (Array.isArray(artifacts.hooks_audio)) count += artifacts.hooks_audio.length;
+  if (typeof artifacts.body_audio_key === "string" && artifacts.body_audio_key) count += 1;
+  if (typeof artifacts.final_video_key === "string" && artifacts.final_video_key) count += 1;
+  if (typeof artifacts.video_key === "string" && artifacts.video_key) count += 1;
+  if (typeof artifacts.audio_key === "string" && artifacts.audio_key) count += 1;
+  return count;
+}
+
+export function getNextActionForStage(stage: string, artifacts?: PipelineArtifacts | null): string {
+  if (artifacts?.audio_status === "error") return "Fix VoiceStudio ID / Retry Audio";
+  switch (stage) {
+    case "IDEA_INBOX":
+      return "Next: Auto-advance to Script & Voice";
+    case "SCRIPT_REVIEW":
+      return "Next: Synthesize Voice Audition";
+    case "VOICE_AUDITION":
+      return "Next (HITL): Listen & Approve Hook";
+    case "STORYBOARD_VISUALS":
+      return "Next (Gate): Approve Storyboard";
+    case "AVATAR_RENDERING":
+      return "Next: Render HeyGen Avatar";
+    case "READY_TO_PUBLISH":
+      return "Next: Schedule / Publish";
+    case "PUBLISHED_LIVE":
+      return "Published & Live";
+    default:
+      return "Archived";
+  }
 }

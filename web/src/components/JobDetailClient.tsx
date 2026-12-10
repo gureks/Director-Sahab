@@ -2,8 +2,20 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, CheckCircle2, Edit3, Lock, MessageSquarePlus, Sparkles } from "lucide-react";
-import { apiFetch, getApiBaseUrl } from "@/lib/api";
+import { useRouter } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Edit3,
+  Lock,
+  MessageSquarePlus,
+  PlayCircle,
+  Sparkles,
+  Volume2,
+} from "lucide-react";
+import { apiFetch } from "@/lib/api";
 import { useNotifications } from "@/components/NotificationsProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -31,7 +43,12 @@ export interface JobDetailData {
     active_revision: number;
     selected_hook_index?: number | null;
     speech_rate_override?: number | null;
-    artifacts?: { hooks_audio?: string[]; body_audio_key?: string };
+    artifacts?: {
+      audio_status?: string;
+      audio_error?: string | null;
+      hooks_audio?: string[];
+      body_audio_key?: string;
+    };
   };
   topic_seed: {
     id: string;
@@ -44,7 +61,14 @@ export interface JobDetailData {
   revisions: Array<{
     id: string;
     revision_number: number;
-    hooks: Array<{ display_text: string; phonetic_text: string; audio_key?: string | null }>;
+    hooks: Array<{
+      display_text: string;
+      phonetic_text: string;
+      hook_framework?: string;
+      attention_score?: number;
+      audio_key?: string | null;
+      approved?: boolean;
+    }>;
     body_display_text: string;
     body_phonetic_text: string;
   }>;
@@ -57,6 +81,16 @@ export interface JobDetailData {
   }>;
 }
 
+function getNextUserAction(stage: string, hasRevisions: boolean, audioStatus?: string): string {
+  if (!hasRevisions || stage === "IDEA_INBOX") return "Next: Auto-advance to Script & Voice Audition";
+  if (stage === "SCRIPT_REVIEW" && audioStatus !== "ready") return "Next: Synthesize Voice Audition Audio";
+  if (stage === "VOICE_AUDITION") return "Next (HITL Gate): Listen & Approve Winning Hook (1, 2, or 3)";
+  if (stage === "STORYBOARD_VISUALS") return "Next (Zero-Dollar Gate): Approve Storyboard to unlock HeyGen";
+  if (stage === "AVATAR_RENDERING") return "Next: Awaiting HeyGen Avatar Render";
+  if (stage === "READY_TO_PUBLISH") return "Next: Schedule or Publish Video";
+  return "Completed";
+}
+
 export function JobDetailClient({
   initialDetail,
   accessToken,
@@ -64,9 +98,10 @@ export function JobDetailClient({
   initialDetail: JobDetailData;
   accessToken: string;
 }) {
+  const router = useRouter();
   const notifs = useNotifications();
   const [detail, setDetail] = useState<JobDetailData>(initialDetail);
-  const [generating, setGenerating] = useState(false);
+  const [runningAuto, setRunningAuto] = useState(false);
   const [approvingHook, setApprovingHook] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(initialDetail.job.topic_title);
@@ -77,28 +112,34 @@ export function JobDetailClient({
   const [error, setError] = useState<string | null>(null);
 
   const currentIdx = PIPELINE_STAGES.findIndex((s) => s.key === detail.job.stage);
+  const audioStatus = detail.job.artifacts?.audio_status;
+  const audioError = detail.job.artifacts?.audio_error;
+  const hooksCount = detail.job.artifacts?.hooks_audio?.length || 0;
+  const totalAssets = hooksCount + (detail.job.artifacts?.body_audio_key ? 1 : 0);
 
   const refreshDetail = async () => {
     const fresh = await apiFetch<JobDetailData>(`/api/v1/seeds/jobs/${detail.job.id}`, accessToken);
     setDetail(fresh);
   };
 
-  const handleGenerateScript = async () => {
-    setGenerating(true);
+  const handleAutoAdvance = async () => {
+    setRunningAuto(true);
     setError(null);
     try {
-      await apiFetch(`/api/v1/jobs/${detail.job.id}/generate-script`, accessToken, { method: "POST" });
-      await refreshDetail();
+      await apiFetch(`/api/v1/seeds/jobs/${detail.job.id}/auto-advance`, accessToken, { method: "POST" });
       notifs?.pushNotification({
-        level: "success",
-        title: "Script Generated",
-        message: "3 hook variants + body script created.",
+        level: "info",
+        title: "Auto-Pipeline Started",
+        message: "Generating 3 hooks and synthesizing VoiceStudio audio...",
         job_id: detail.job.id,
       });
+      setTimeout(() => {
+        refreshDetail().catch(() => {});
+      }, 2500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Script generation failed");
+      setError(err instanceof Error ? err.message : "Auto-advance failed");
     } finally {
-      setGenerating(false);
+      setRunningAuto(false);
     }
   };
 
@@ -106,18 +147,25 @@ export function JobDetailClient({
     setApprovingHook(hookIndex);
     setError(null);
     try {
-      await apiFetch(`/api/v1/seeds/jobs/${detail.job.id}/approve-hook`, accessToken, {
-        method: "POST",
-        body: JSON.stringify({ hook_index: hookIndex }),
-      });
+      const res = await apiFetch<{ next_job_id?: string | null }>(
+        `/api/v1/seeds/jobs/${detail.job.id}/approve-hook`,
+        accessToken,
+        {
+          method: "POST",
+          body: JSON.stringify({ hook_index: hookIndex }),
+        }
+      );
       await refreshDetail();
       notifs?.pushNotification({
         level: "success",
         title: `Hook ${hookIndex} Approved`,
-        message: "Job moved to Storyboard & Visuals.",
+        message: "Approved across revisions. Moving to next job in queue...",
         job_id: detail.job.id,
         stage: "STORYBOARD_VISUALS",
       });
+      if (res.next_job_id) {
+        router.push(`/jobs/${res.next_job_id}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Hook approval failed");
     } finally {
@@ -171,6 +219,33 @@ export function JobDetailClient({
     }
   };
 
+  const renderPrimaryCta = () => {
+    if (detail.revisions.length === 0 || detail.job.stage === "IDEA_INBOX" || detail.job.stage === "SCRIPT_REVIEW") {
+      return (
+        <Button onClick={handleAutoAdvance} disabled={runningAuto}>
+          <Sparkles className="mr-2 h-4 w-4" />
+          {runningAuto ? "Running to Voice Audition..." : "Auto-Advance to Voice Audition"}
+        </Button>
+      );
+    }
+    if (detail.job.stage === "VOICE_AUDITION") {
+      return (
+        <Button
+          onClick={() => document.getElementById("hooks-section")?.scrollIntoView({ behavior: "smooth" })}
+        >
+          <PlayCircle className="mr-2 h-4 w-4" />
+          Audition & Approve Hook Below
+        </Button>
+      );
+    }
+    return (
+      <Button variant="secondary" onClick={handleAutoAdvance} disabled={runningAuto}>
+        <Sparkles className="mr-2 h-4 w-4" />
+        Re-Run Script & Voice Audition
+      </Button>
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -183,22 +258,50 @@ export function JobDetailClient({
             <Badge variant="secondary">{detail.job.creator_handle}</Badge>
             <Badge variant="default">{detail.job.stage}</Badge>
             <Badge variant="outline">Rev {detail.job.active_revision}</Badge>
+            <Badge variant="outline">{totalAssets} audio assets</Badge>
             {detail.job.selected_hook_index && (
               <Badge variant="outline">Selected Hook #{detail.job.selected_hook_index}</Badge>
             )}
           </div>
+          <p className="text-xs font-medium text-primary pt-1">
+            {getNextUserAction(detail.job.stage, detail.revisions.length > 0, audioStatus)}
+          </p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => setEditing((v) => !v)}>
             <Edit3 className="mr-2 h-4 w-4" />
             Edit Job Details
           </Button>
-          <Button onClick={handleGenerateScript} disabled={generating}>
-            <Sparkles className="mr-2 h-4 w-4" />
-            {generating ? "Generating 3 Hooks..." : "Generate 3-Hook Script"}
-          </Button>
+          {renderPrimaryCta()}
         </div>
       </div>
+
+      {/* Audio Synthesis Status Banner */}
+      <Card className={audioStatus === "error" ? "border-red-500/50 bg-red-500/5" : "bg-muted/30"}>
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm">
+          <div className="flex items-center gap-2.5">
+            {audioStatus === "error" ? (
+              <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
+            ) : (
+              <Volume2 className="h-5 w-5 text-primary shrink-0" />
+            )}
+            <div>
+              <p className="font-semibold">
+                VoiceStudio Audio Status:{" "}
+                <span className="uppercase">{audioStatus || "pending"}</span> ({totalAssets} files)
+              </p>
+              {audioError && <p className="text-xs text-red-500">{audioError}</p>}
+            </div>
+          </div>
+          {detail.job.artifacts?.body_audio_key && (
+            <audio
+              controls
+              className="h-8 max-w-xs"
+              src={`/api/assets/${detail.job.artifacts.body_audio_key}`}
+            />
+          )}
+        </CardContent>
+      </Card>
 
       {editing && (
         <Card className="border-primary/50">
@@ -297,7 +400,7 @@ export function JobDetailClient({
       </Card>
 
       {/* Script Revisions + Voice Audition + Approve Hook */}
-      <Card>
+      <Card id="hooks-section">
         <CardHeader>
           <CardTitle className="text-base">
             Script & 3-Second Hooks ({detail.revisions.length} revisions)
@@ -306,16 +409,21 @@ export function JobDetailClient({
         <CardContent className="space-y-4">
           {detail.revisions.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No script generated yet. Click &quot;Generate 3-Hook Script&quot; above.
+              No script generated yet. Click &quot;Auto-Advance to Voice Audition&quot; above.
             </p>
           ) : (
             detail.revisions.map((rev) => (
               <div key={rev.id} className="space-y-3 rounded-lg border border-border p-4">
-                <Badge variant="outline">Revision {rev.revision_number}</Badge>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">Revision {rev.revision_number}</Badge>
+                  {rev.hooks?.[0]?.hook_framework && (
+                    <Badge variant="secondary">Primary Framework: {rev.hooks[0].hook_framework}</Badge>
+                  )}
+                </div>
                 <div className="grid gap-3 md:grid-cols-3">
                   {rev.hooks.map((h, i) => {
                     const hookNum = i + 1;
-                    const isSelected = detail.job.selected_hook_index === hookNum;
+                    const isSelected = detail.job.selected_hook_index === hookNum || h.approved;
                     return (
                       <div
                         key={i}
@@ -323,15 +431,25 @@ export function JobDetailClient({
                           isSelected ? "border-emerald-500 bg-emerald-500/5" : "border-border bg-muted/40"
                         }`}
                       >
-                        <div className="space-y-1">
-                          <p className="font-semibold">Hook {hookNum}</p>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-semibold">Hook {hookNum}</span>
+                            {h.attention_score != null && (
+                              <Badge variant="outline">Attn: {h.attention_score}/100</Badge>
+                            )}
+                          </div>
+                          {h.hook_framework && (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {h.hook_framework}
+                            </Badge>
+                          )}
                           <p>{h.display_text}</p>
                           <p className="text-muted-foreground italic">Phonetic: {h.phonetic_text}</p>
                           {h.audio_key && (
                             <audio
                               controls
                               className="mt-2 h-8 w-full"
-                              src={`${getApiBaseUrl()}/api/v1/pipeline/assets/${h.audio_key}/download`}
+                              src={`/api/assets/${h.audio_key}`}
                             />
                           )}
                         </div>
@@ -342,7 +460,11 @@ export function JobDetailClient({
                           onClick={() => handleApproveHook(hookNum)}
                         >
                           <Check className="mr-1.5 h-3.5 w-3.5" />
-                          {isSelected ? `Hook ${hookNum} Approved` : `Approve Hook ${hookNum}`}
+                          {approvingHook === hookNum
+                            ? "Approving..."
+                            : isSelected
+                              ? `Hook ${hookNum} Approved`
+                              : `Approve Hook ${hookNum}`}
                         </Button>
                       </div>
                     );

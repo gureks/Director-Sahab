@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, CheckCircle2, Search, Sparkles, TrendingUp, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, RefreshCw, Search, Sparkles, TrendingUp, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { InlineRemixModal } from "@/components/InlineRemixModal";
+import { useNotifications } from "@/components/NotificationsProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,15 +46,34 @@ interface OutliersClientProps {
 }
 
 export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientProps) {
+  const notifs = useNotifications();
   const [analyses, setAnalyses] = useState<OutlierAnalysisRecord[]>(initialAnalyses);
   const [selectedRun, setSelectedRun] = useState<OutlierAnalysisRecord | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<OutlierVideo | null>(null);
   const [videoFilter, setVideoFilter] = useState<"all" | "shortlisted" | "dropped">("all");
   const [profileUrl, setProfileUrl] = useState("");
   const [running, setRunning] = useState(false);
+  const [repolling, setRepolling] = useState(false);
   const [liveStage, setLiveStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [remixTarget, setRemixTarget] = useState<{ url: string; title: string } | null>(null);
+
+  const handleRepoll = async (analysisId: string) => {
+    setRepolling(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/v1/outliers/${analysisId}/reanalyze`, accessToken, { method: "POST" });
+      notifs?.pushNotification({
+        level: "info",
+        title: "Outlier Re-Poll Queued",
+        message: "Checking for new non-overlapping Shorts in the background...",
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Re-poll failed");
+    } finally {
+      setRepolling(false);
+    }
+  };
 
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -181,7 +201,16 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
               <ArrowLeft className="mr-1.5 h-4 w-4" />
               All Creators
             </Button>
-            <div className="flex gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={repolling}
+                onClick={() => handleRepoll(selectedRun.id)}
+              >
+                <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${repolling ? "animate-spin" : ""}`} />
+                {repolling ? "Polling..." : "Poll Again (New Shorts)"}
+              </Button>
               {(["all", "shortlisted", "dropped"] as const).map((tab) => (
                 <Button
                   key={tab}

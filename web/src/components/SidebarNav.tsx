@@ -11,6 +11,8 @@ import {
   Kanban,
   LayoutDashboard,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Rss,
   Sparkles,
   TrendingUp,
@@ -140,19 +142,32 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
   const pathname = usePathname();
   const notifs = useNotifications();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [hoveredHref, setHoveredHref] = useState<string | null>(null);
 
-  const renderNavContent = (isMobile = false) => (
+  const renderNavContent = (isMobile = false) => {
+    const isRail = !isMobile && collapsed;
+    return (
     <div className="flex h-full flex-col justify-between py-4">
       <div className="space-y-6">
         <div className="flex items-center justify-between px-4">
           <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <Clapperboard className="h-5 w-5 text-primary" />
-            <span>Director Sahab</span>
+            <Clapperboard className="h-5 w-5 shrink-0 text-primary" />
+            {!isRail && <span>Director Sahab</span>}
           </Link>
-          {isMobile && (
+          {isMobile ? (
             <Button variant="ghost" size="sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">
               <X className="h-4 w-4" />
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setCollapsed((v) => !v)}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
             </Button>
           )}
         </div>
@@ -160,9 +175,11 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
         <nav aria-label="Sidebar Navigation" className="space-y-5 px-3">
           {NAV_CATEGORIES.map((category) => (
             <div key={category.title} className="space-y-1">
-              <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {category.title}
-              </p>
+              {!isRail && (
+                <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {category.title}
+                </p>
+              )}
               <ul className="space-y-0.5">
                 {category.items.map((item) => {
                   const Icon = item.icon;
@@ -193,6 +210,7 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
                         <Link
                           href={item.href}
                           onClick={() => isMobile && setMobileOpen(false)}
+                          title={isRail ? item.label : undefined}
                           className={cn(
                             "flex items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
                             active
@@ -201,10 +219,10 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
                           )}
                         >
                           <span className="flex items-center gap-2.5">
-                            <Icon className="h-4 w-4" />
-                            <span>{item.label}</span>
+                            <Icon className="h-4 w-4 shrink-0" />
+                            {!isRail && <span>{item.label}</span>}
                           </span>
-                          {hasSub && <ChevronRight className="h-3.5 w-3.5 opacity-60" />}
+                          {!isRail && hasSub && <ChevronRight className="h-3.5 w-3.5 opacity-60" />}
                         </Link>
                       )}
 
@@ -243,17 +261,20 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
         </nav>
       </div>
 
-      <div className="border-t border-border px-4 pt-3 text-xs text-muted-foreground">
-        {userEmail && <p className="truncate font-medium text-foreground">{userEmail}</p>}
-        <p className="mt-0.5">Theme: System (Auto)</p>
-      </div>
+      {!isRail && (
+        <div className="border-t border-border px-4 pt-3 text-xs text-muted-foreground">
+          {userEmail && <p className="truncate font-medium text-foreground">{userEmail}</p>}
+          <p className="mt-0.5">Theme: System (Auto)</p>
+        </div>
+      )}
     </div>
-  );
+    );
+  };
 
   return (
     <div className="flex min-h-screen bg-background">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-border bg-card md:block">
+      <aside className={cn("hidden shrink-0 border-r border-border bg-card transition-all md:block", collapsed ? "w-16" : "w-64")}>
         {renderNavContent(false)}
       </aside>
 
@@ -291,7 +312,7 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
               aria-label="Open notifications"
               onClick={() => {
                 notifs?.setDrawerOpen(true);
-                notifs?.clearUnread();
+                notifs?.markAllRead();
               }}
             >
               <Bell className="h-4 w-4" />

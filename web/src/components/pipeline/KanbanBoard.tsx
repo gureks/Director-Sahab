@@ -6,8 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AssetActions } from "@/components/pipeline/AssetActions";
 import {
+  countJobAssets,
   extractPrimaryAssetKey,
   formatInr,
+  getNextActionForStage,
   KANBAN_COLUMNS,
   type PipelineJob,
 } from "@/components/pipeline/types";
@@ -88,6 +90,14 @@ export function KanbanBoard({
                       >
                         {job.topic_title}
                       </Link>
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                        <span className="font-medium text-primary">
+                          {getNextActionForStage(job.stage, job.artifacts)}
+                        </span>
+                        <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                          {countJobAssets(job.artifacts)} assets
+                        </Badge>
+                      </div>
 
                       {isPaidGate && (
                         <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">

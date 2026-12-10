@@ -126,3 +126,27 @@
   - Added `/api/events` SSE proxy, `NotificationsProvider` (realtime toasts + Bell drawer), `InlineRemixModal` on `/connectors` & `/outliers`, playable Shorts `<iframe>` in Outliers drawer, Edit/Approve Hook buttons on `/jobs/[id]`, and collapsible in-card Hook/Script preview in `SwipeDeck`.
   - Added `docs/plan/BACKLOG.md` (`BL-001` Top Comments Mining, `BL-002` IG Cookie Vault).
 - **Decisions Triggered:** HITL gate positioned at Voice Audition (`approve-hook`); inline background remix modals without page redirects.
+
+## P-008
+- **Date/Time (IST):** 2026-12-10 19:42 IST
+- **Phase / Type:** Phase 3 Deep Polish, Reliability, Auto-Pipeline & UX Fixes
+- **Prompt:**
+> 1. On clicking approved hook, it approves hook for all the other revisions as well. When done, it should move to next job in queue.
+> 2. Currently I can't view the generated audio files anywhere. Their current status should be published in the individual job page. The jobs move through the steps, but generated audio files are not visible. Also for gaurika it should essentially throw an error cause of bad configuration voice id. Even when the player is visible, the audio is not loaded.
+> 3. Job cards in all the views should tell the current action expected of the job queue, and show the media assets with count if generated.
+> 4. The sidebar core navigation should be collapsible.
+> 5. Currently all existing jobs seem to be stuck in script & hook review; even when script has not been generated at all. As per the previous instruction of moving all jobs automatically across all steps till voice hook approval should proceed automatically, but it's not.
+> 6. Creator Analyze should have a "reanlyze" or "poll again" button in creator tab, which analyzes non-overlapping new videos and appends them. Again, all this should happen in the background. It should have a similar behaviour to what trend currently has. Also for future phases, we should do a semantic script analysis as well to extract the hook framework and attention scoring and average viewer attention time , along with comments analysis in side drawer itself.
+> 7. Trend connectors should have a filter by source button and sorting enabled for all table columns. In later phase, we should also add automatic connectors for certain keywords for X trends, Google Search trends, Youtube trends, Linkedin as well. The drop reason currently shows just the score, it should show the reason for low score as well.
+> 8. In individual job page, the top CTA seems to be stuck at "Generate 3-hook script". The next action should ideally be in the CTA. The next action in process, and next user action should be visible across all job views in tables kanban cards and individually.
+> 9. The background notification drawer works as expected, but it clears once viewed. It should have notifications there unless a manual clear is pressesd. Also it can differentiate between viewed and unread notification via colored highlight or categorization.
+> 10. Idea remix, in hook analysis page currently doesn't factor in the hook framework and other parameters from the already selected hook from the job for remixing, it just proceeds with the base idea in some generic way. This needs to be fixed. Also each revision should be clearly distinguishable in the UI, not just in the revision count, but by the parameters as well, such as hook framework, attention scoring, etc.
+> 11. The background parallel workers should have a max limit allowed for number of workers, configured via env. It should also have a exponential fallback retry, and timeout declared as well.
+> 12. Check the logs and figure out why it crashed. Swipe card to be checked.
+
+- **Outputs:**
+  - Fixed QueuePool crash (`QueuePool limit of size 5 overflow 10 reached`) by decoding JWT in SSE endpoints without pinning DB connections + 15s keepalive heartbeats.
+  - Added `MAX_PARALLEL_WORKERS`, `WORKER_RETRY_ATTEMPTS`, `WORKER_TIMEOUT_SECS` semaphore/backoff/timeout in `auto_pipeline.py`, VoiceStudio error surfacing (`audio_status`/`audio_error`), `POST /jobs/{id}/auto-advance`, `next_job_id` + revision-wide approval on `approve-hook`, `hook_framework` + `attention_score` in `scriptwriter.py`, detailed low-score `drop_reason` in `connectors.py`, and `POST /outliers/{id}/reanalyze`.
+  - Added `/api/assets/[...key]` audio proxy, collapsible `SidebarNav`, persistent `NotificationsProvider` (unread/read highlight + manual Clear), dynamic CTAs + next-action + asset counts across Kanban/Table/Swipe/`/jobs/[id]`, `ConnectorsClient` source filter + sorting, and `OutliersClient` Poll Again button.
+  - Added `BL-003` & `BL-004` to `docs/plan/BACKLOG.md`.
+- **Decisions Triggered:** Stateless JWT auth on SSE streams; localStorage-persisted notifications with manual clear.

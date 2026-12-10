@@ -26,8 +26,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { AssetActions } from "@/components/pipeline/AssetActions";
 import {
+  countJobAssets,
   extractPrimaryAssetKey,
   formatInr,
+  getNextActionForStage,
   STAGE_LABELS,
   type PipelineJob,
 } from "@/components/pipeline/types";
@@ -229,6 +231,12 @@ export function SwipeDeck({
               >
                 {topJob.topic_title}
               </Link>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-primary">
+                  {getNextActionForStage(topJob.stage, topJob.artifacts)}
+                </span>
+                <Badge variant="outline">{countJobAssets(topJob.artifacts)} assets</Badge>
+              </div>
 
               {topJob.stage === "STORYBOARD_VISUALS" && (
                 <div className="flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">

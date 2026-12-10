@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, RefreshCw, Trash2, Sparkles } from "lucide-react";
+import { Plus, RefreshCw, Trash2, Sparkles, ArrowUpDown } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { InlineRemixModal } from "@/components/InlineRemixModal";
 import { Badge } from "@/components/ui/badge";
@@ -62,6 +62,9 @@ export function ConnectorsClient({
   const [connectors, setConnectors] = useState<ConnectorRecord[]>(initialConnectors);
   const [dashboard, setDashboard] = useState<TrendDashboardData>(initialDashboard);
   const [filter, setFilter] = useState<"all" | "shortlisted" | "dropped">("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [sortKey, setSortKey] = useState<"score" | "title" | "source" | "status" | "engagement">("score");
+  const [sortAsc, setSortAsc] = useState(false);
   const [pollingId, setPollingId] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [name, setName] = useState("");
@@ -119,7 +122,27 @@ export function ConnectorsClient({
     await refreshDashboard();
   };
 
-  const visibleItems = dashboard.items.filter((i) => filter === "all" || i.status === filter);
+  const visibleItems = dashboard.items
+    .filter((i) => (filter === "all" || i.status === filter) && (sourceFilter === "all" || i.connector_name === sourceFilter))
+    .sort((a, b) => {
+      let cmp = 0;
+      if (sortKey === "score") cmp = a.score - b.score;
+      else if (sortKey === "title") cmp = a.title.localeCompare(b.title);
+      else if (sortKey === "source") cmp = (a.connector_name || "").localeCompare(b.connector_name || "");
+      else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
+      else if (sortKey === "engagement") cmp = (a.metrics?.engagement ?? 0) - (b.metrics?.engagement ?? 0);
+      return sortAsc ? cmp : -cmp;
+    });
+
+  const toggleSort = (key: typeof sortKey) => {
+    if (sortKey === key) setSortAsc((v) => !v);
+    else {
+      setSortKey(key);
+      setSortAsc(false);
+    }
+  };
+
+  const sourceNames = Array.from(new Set(dashboard.items.map((i) => i.connector_name).filter(Boolean))) as string[];
 
   return (
     <div className="space-y-6">
@@ -256,7 +279,20 @@ export function ConnectorsClient({
       <Card id="scraped">
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <CardTitle className="text-base">Scraped Signals & Scoring Audit</CardTitle>
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by source"
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+            >
+              <option value="all">All Sources</option>
+              {sourceNames.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
             {(["all", "shortlisted", "dropped"] as const).map((tab) => (
               <Button
                 key={tab}
@@ -273,11 +309,21 @@ export function ConnectorsClient({
           <table className="w-full text-left text-sm">
             <thead className="border-b border-border text-xs text-muted-foreground">
               <tr>
-                <th className="py-2 pr-4">Signal Title</th>
-                <th className="py-2 pr-4">Source</th>
-                <th className="py-2 pr-4">Score</th>
-                <th className="py-2 pr-4">Status / Drop Reason</th>
-                <th className="py-2 pr-4">Metrics</th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("title")}>
+                  <span className="inline-flex items-center gap-1">Signal Title <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("source")}>
+                  <span className="inline-flex items-center gap-1">Source <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("score")}>
+                  <span className="inline-flex items-center gap-1">Score <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("status")}>
+                  <span className="inline-flex items-center gap-1">Status / Drop Reason <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("engagement")}>
+                  <span className="inline-flex items-center gap-1">Metrics <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
                 <th className="py-2">Action</th>
               </tr>
             </thead>

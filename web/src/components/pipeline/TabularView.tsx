@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AssetActions } from "@/components/pipeline/AssetActions";
 import {
+  countJobAssets,
   extractPrimaryAssetKey,
   formatInr,
+  getNextActionForStage,
   KANBAN_COLUMNS,
   STAGE_LABELS,
   type PipelineJob,
@@ -222,6 +224,9 @@ export function TabularView({
                       >
                         {job.topic_title}
                       </Link>
+                      <div className="text-[11px] font-normal text-primary">
+                        {getNextActionForStage(job.stage, job.artifacts)} · {countJobAssets(job.artifacts)} assets
+                      </div>
                     </td>
                     <td className="px-3 py-2.5">
                       <Badge variant="outline">{job.creator_handle}</Badge>
