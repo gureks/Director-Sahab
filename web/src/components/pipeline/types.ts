@@ -35,6 +35,8 @@ export interface PipelineJob {
   creator_id?: string;
   creator_handle: string;
   topic_title: string;
+  source_url?: string | null;
+  source_type?: string | null;
   stage: PipelineStage | string;
   active_revision: number;
   selected_hook_index?: number | null;
@@ -93,6 +95,45 @@ export function countJobAssets(artifacts?: PipelineArtifacts | null): number {
   if (typeof artifacts.video_key === "string" && artifacts.video_key) count += 1;
   if (typeof artifacts.audio_key === "string" && artifacts.audio_key) count += 1;
   return count;
+}
+
+export function getEffectiveStage(job: PipelineJob): string {
+  if (job.stage === "IDEA_INBOX" || job.stage === "ARCHIVED_REJECTED" || job.stage === "PUBLISHED_LIVE") {
+    return job.stage;
+  }
+  const hasRevisions = (job.script_revisions?.length ?? 0) > 0;
+  if (!hasRevisions) {
+    return "SCRIPT_REVIEW";
+  }
+  const pastVoice =
+    job.stage === "STORYBOARD_VISUALS" ||
+    job.stage === "AVATAR_RENDERING" ||
+    job.stage === "READY_TO_PUBLISH";
+  if (pastVoice && job.selected_hook_index == null) {
+    return "VOICE_AUDITION";
+  }
+  return job.stage;
+}
+
+export function getKanbanCardBorderClass(job: PipelineJob): string {
+  const status = job.artifacts?.audio_status;
+  if (status === "error") {
+    return "border-l-4 border-l-rose-500 border-rose-500/40";
+  }
+  if (status === "generating" || status === "synthesizing") {
+    return "border-l-4 border-l-sky-500 border-sky-500/40";
+  }
+  const eff = getEffectiveStage(job);
+  if (eff === "VOICE_AUDITION" || eff === "STORYBOARD_VISUALS") {
+    return "border-l-4 border-l-amber-500 border-amber-500/40";
+  }
+  if (eff === "READY_TO_PUBLISH" || eff === "PUBLISHED_LIVE") {
+    return "border-l-4 border-l-emerald-500 border-emerald-500/40";
+  }
+  if (eff === "ARCHIVED_REJECTED") {
+    return "border-l-4 border-l-muted-foreground/50 opacity-75";
+  }
+  return "border-border";
 }
 
 export function getNextActionForStage(stage: string, artifacts?: PipelineArtifacts | null): string {

@@ -9,6 +9,8 @@ import {
   countJobAssets,
   extractPrimaryAssetKey,
   formatInr,
+  getEffectiveStage,
+  getKanbanCardBorderClass,
   getNextActionForStage,
   KANBAN_COLUMNS,
   type PipelineJob,
@@ -36,7 +38,7 @@ export function KanbanBoard({
   return (
     <div className="flex gap-4 overflow-x-auto pb-4" data-testid="kanban-board">
       {KANBAN_COLUMNS.map((col) => {
-        const columnJobs = jobs.filter((job) => job.stage === col.key);
+        const columnJobs = jobs.filter((job) => getEffectiveStage(job) === col.key);
 
         return (
           <section
@@ -70,7 +72,7 @@ export function KanbanBoard({
                     <article
                       key={job.id}
                       data-testid={`kanban-card-${job.id}`}
-                      className="rounded-lg border border-border bg-card p-3 shadow-sm transition-shadow hover:shadow-md"
+                      className={`rounded-lg border bg-card p-3 shadow-sm transition-shadow hover:shadow-md ${getKanbanCardBorderClass(job)}`}
                     >
                       <div className="mb-2 flex items-center justify-between gap-2">
                         <Badge variant="outline" className="max-w-[140px] truncate text-[11px]">

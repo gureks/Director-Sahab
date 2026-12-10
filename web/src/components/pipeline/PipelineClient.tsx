@@ -1,13 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Kanban, Layers, RefreshCw, Table2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Kanban, Layers, RefreshCw, Search, Table2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { KanbanBoard } from "@/components/pipeline/KanbanBoard";
 import { TabularView } from "@/components/pipeline/TabularView";
 import { SwipeDeck } from "@/components/pipeline/SwipeDeck";
-import type { PipelineJob, PipelineView } from "@/components/pipeline/types";
+import {
+  getEffectiveStage,
+  getNextActionForStage,
+  type PipelineJob,
+  type PipelineView,
+} from "@/components/pipeline/types";
 
 interface PipelineClientProps {
   initialJobs: PipelineJob[];
@@ -34,7 +40,36 @@ export function PipelineClient({
   const [view, setView] = useState<PipelineView>(initialView);
   const [busyJobId, setBusyJobId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [creatorFilter, setCreatorFilter] = useState("ALL");
   const [toast, setToast] = useState<{ message: string; kind: "success" | "error" } | null>(null);
+
+  const creatorHandles = useMemo(() => {
+    return Array.from(new Set(jobs.map((j) => j.creator_handle))).sort();
+  }, [jobs]);
+
+  const filteredJobs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return jobs.filter((job) => {
+      if (creatorFilter !== "ALL" && job.creator_handle !== creatorFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        job.topic_title,
+        job.creator_handle,
+        job.source_url ?? "",
+        job.source_type ?? "",
+        job.stage,
+        getEffectiveStage(job),
+        getNextActionForStage(job.stage, job.artifacts),
+        job.id,
+        `rev ${job.active_revision}`,
+        String(job.cost_inr ?? ""),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [jobs, creatorFilter, searchQuery]);
 
   useEffect(() => {
     setView(initialView);
@@ -245,6 +280,46 @@ export function PipelineClient({
         </div>
       </header>
 
+      {/* Universal Search & Creator Filter across all views */}
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-3">
+        <div className="relative min-w-[240px] flex-1">
+          <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search across all views by title, creator, YouTube/source URL, stage, or ID..."
+            aria-label="Search all jobs"
+            className="pl-8"
+          />
+        </div>
+        <select
+          aria-label="Filter all views by creator"
+          value={creatorFilter}
+          onChange={(e) => setCreatorFilter(e.target.value)}
+          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+        >
+          <option value="ALL">All Creators</option>
+          {creatorHandles.map((handle) => (
+            <option key={handle} value={handle}>
+              {handle}
+            </option>
+          ))}
+        </select>
+        {(searchQuery || creatorFilter !== "ALL") && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setSearchQuery("");
+              setCreatorFilter("ALL");
+            }}
+          >
+            Clear ({filteredJobs.length})
+          </Button>
+        )}
+      </div>
+
       {toast && (
         <div
           role="status"
@@ -261,7 +336,7 @@ export function PipelineClient({
 
       {view === "kanban" && (
         <KanbanBoard
-          jobs={jobs}
+          jobs={filteredJobs}
           accessToken={accessToken}
           busyJobId={busyJobId}
           onApprove={handleApprove}
@@ -273,7 +348,7 @@ export function PipelineClient({
 
       {view === "table" && (
         <TabularView
-          jobs={jobs}
+          jobs={filteredJobs}
           accessToken={accessToken}
           onBulkTransition={handleBulkTransition}
           onDelete={handleDelete}
@@ -283,7 +358,7 @@ export function PipelineClient({
 
       {view === "swipe" && (
         <SwipeDeck
-          jobs={jobs}
+          jobs={filteredJobs}
           accessToken={accessToken}
           onApprove={handleApprove}
           onReject={handleReject}

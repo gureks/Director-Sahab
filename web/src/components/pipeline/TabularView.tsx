@@ -52,7 +52,11 @@ export function TabularView({
         q &&
         !job.topic_title.toLowerCase().includes(q) &&
         !job.creator_handle.toLowerCase().includes(q) &&
-        !job.id.toLowerCase().includes(q)
+        !(job.source_url ?? "").toLowerCase().includes(q) &&
+        !(job.source_type ?? "").toLowerCase().includes(q) &&
+        !job.stage.toLowerCase().includes(q) &&
+        !job.id.toLowerCase().includes(q) &&
+        !getNextActionForStage(job.stage, job.artifacts).toLowerCase().includes(q)
       ) {
         return false;
       }

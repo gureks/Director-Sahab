@@ -274,7 +274,7 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
   return (
     <div className="flex min-h-screen bg-background">
       {/* Desktop Sidebar */}
-      <aside className={cn("hidden shrink-0 border-r border-border bg-card transition-all md:block", collapsed ? "w-16" : "w-64")}>
+      <aside className={cn("hidden shrink-0 border-r border-border bg-card transition-all md:sticky md:top-0 md:block md:h-screen md:overflow-y-auto", collapsed ? "w-16" : "w-64")}>
         {renderNavContent(false)}
       </aside>
 

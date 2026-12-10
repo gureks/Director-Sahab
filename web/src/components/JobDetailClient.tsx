@@ -10,9 +10,11 @@ import {
   Check,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Lock,
   MessageSquarePlus,
   PlayCircle,
+  RefreshCw,
   Sparkles,
   Trash2,
   Volume2,
@@ -61,7 +63,13 @@ export interface JobDetailData {
     source_url: string | null;
     title: string;
     extracted_facts: { facts?: string[]; raw_excerpt?: string };
-    delta_proof: { delta_48h_metric?: string; fact_check_verdict?: string; verification_notes?: string };
+    delta_proof: {
+      delta_48h_metric?: string;
+      fact_check_verdict?: string;
+      verification_notes?: string;
+      grounding_queries?: string[];
+      grounding_sources?: Array<{ title: string; uri: string }>;
+    };
   };
   revisions: Array<{
     id: string;
@@ -100,6 +108,18 @@ export function JobDetailClient({
   const [approvingHook, setApprovingHook] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshDetail();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to refresh job");
+    } finally {
+      setRefreshing(false);
+    }
+  };
   const [editTitle, setEditTitle] = useState(initialDetail.job.topic_title);
   const [editRate, setEditRate] = useState(String(initialDetail.job.speech_rate_override ?? "1.15"));
   const [savingEdit, setSavingEdit] = useState(false);
@@ -269,6 +289,10 @@ export function JobDetailClient({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={handleManualRefresh} disabled={refreshing} aria-label="Refresh job">
+            <RefreshCw className={`mr-1.5 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
           <Button variant="outline" size="sm" onClick={() => setTaskDrawerOpen(true)}>
             <Activity className="mr-1.5 h-4 w-4" />
             Task Details ({taskLogs.length})
@@ -404,9 +428,57 @@ export function JobDetailClient({
           <p className="font-medium text-emerald-600 dark:text-emerald-400">
             Delta Metric: {detail.topic_seed.delta_proof?.delta_48h_metric || "N/A"}
           </p>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs">
+            <span className="font-semibold text-foreground">Root Origin:</span>
+            <Badge variant="outline">{detail.topic_seed.source_type}</Badge>
+            {detail.topic_seed.source_url ? (
+              <a
+                href={detail.topic_seed.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-primary hover:underline break-all"
+              >
+                {detail.topic_seed.source_url}
+                <ExternalLink className="h-3 w-3 shrink-0" />
+              </a>
+            ) : (
+              <span className="text-muted-foreground">Manual text / seeded topic</span>
+            )}
+          </div>
           {detail.topic_seed.delta_proof?.verification_notes && (
             <p className="text-xs text-muted-foreground">{detail.topic_seed.delta_proof.verification_notes}</p>
           )}
+          {Array.isArray(detail.topic_seed.delta_proof?.grounding_sources) &&
+            detail.topic_seed.delta_proof.grounding_sources.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-foreground">Verification Sources:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {detail.topic_seed.delta_proof.grounding_sources.map((src, idx) => (
+                    <a
+                      key={idx}
+                      href={src.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] text-primary hover:bg-muted"
+                    >
+                      <span className="max-w-[220px] truncate">{src.title || src.uri}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          {Array.isArray(detail.topic_seed.delta_proof?.grounding_queries) &&
+            detail.topic_seed.delta_proof.grounding_queries.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-medium text-muted-foreground">Search Queries:</span>
+                {detail.topic_seed.delta_proof.grounding_queries.map((q, idx) => (
+                  <Badge key={idx} variant="secondary" className="text-[10px]">
+                    {q}
+                  </Badge>
+                ))}
+              </div>
+            )}
           <ul className="list-disc pl-5 space-y-1 text-xs text-muted-foreground">
             {(detail.topic_seed.extracted_facts?.facts || []).map((f, i) => (
               <li key={i}>{f}</li>

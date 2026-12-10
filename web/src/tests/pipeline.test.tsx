@@ -96,7 +96,7 @@ describe("PipelineClient & Views", () => {
     expect(screen.getByText("Ready to Publish")).toBeTruthy();
     expect(screen.getByText("Published & Live")).toBeTruthy();
 
-    expect(screen.getByText("@gurek.work")).toBeTruthy();
+    expect(screen.getAllByText("@gurek.work").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Rev 2")).toBeTruthy();
     expect(screen.getByText("₹14.50")).toBeTruthy();
 
