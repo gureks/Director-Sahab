@@ -4,7 +4,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.v1 import auth, connectors, creators, ledger, outliers, seeds
+from app.api.v1 import auth, connectors, creators, ledger, outliers, scripts, seeds
 from app.core.config import settings
 from app.core.db import async_session_factory
 from app.core.seed import seed_initial_data
@@ -41,4 +41,5 @@ api_v1.include_router(ledger.router)
 api_v1.include_router(connectors.router)
 api_v1.include_router(seeds.router)
 api_v1.include_router(outliers.router)
+api_v1.include_router(scripts.router)
 app.include_router(api_v1)
