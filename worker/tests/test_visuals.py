@@ -400,3 +400,46 @@ async def test_agentic_llm_passes_full_skill_template_media_and_qa_self_heal(tmp
     assert "caption overlaps center" in captured_prompts[1]
     assert healed_res.renderer == "hyperframes"
     assert healed_res.composition_source == "<html><body>v2-healed</body></html>"
+
+
+@pytest.mark.asyncio
+async def test_style_skill_runs_media_waterfall_first_and_copies_asset(tmp_path: Path) -> None:
+    waterfall_hits: list[str] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "api.unsplash.com" in url:
+            waterfall_hits.append("unsplash")
+            return httpx.Response(200, json={"results": [{"urls": {"regular": "https://img.example/hero.jpg"}}]})
+        if "img.example/hero.jpg" in url:
+            return httpx.Response(200, content=b"valid-hero-image-bytes")
+        return httpx.Response(404)
+
+    async def _fake_runner(cmd: list[str]) -> tuple[int, bytes, bytes]:
+        Path(cmd[-1]).write_bytes(b"rendered-mp4")
+        return 0, b"", b""
+
+    async def _always_ok_qa(**kwargs: Any) -> Any:
+        from visuals.vision_qa import VisionQAResult
+
+        return VisionQAResult(passed=True, reason="ok", mean_luminance=120, luminance_stddev=30)
+
+    res = await resolve_segment_visual(
+        segment={
+            "line_index": 0,
+            "sub_index": 0,
+            "start_ms": 0,
+            "end_ms": 1500,
+            "spoken_text": "Llama 3.1 runs at 119.6 tok/s",
+            "style_skill": {"name": "minimal-graphics", "style_spec": {"renderer": "hyperframes"}},
+        },
+        output_dir=tmp_path / "out_skill_media",
+        unsplash_access_key="u-key",
+        transport=httpx.MockTransport(_handler),
+        runner=_fake_runner,
+        vision_qa_fn=_always_ok_qa,
+    )
+    assert waterfall_hits == ["unsplash"]
+    assert res.attempted_sources == ["unsplash"]
+    assert res.source.startswith("unsplash+")
+    assert (tmp_path / "out_skill_media" / "_build_seg_0_0" / "asset.png").is_file()

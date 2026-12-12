@@ -10,6 +10,7 @@ if _WORKER_ROOT not in sys.path:
     sys.path.insert(0, _WORKER_ROOT)
 
 from audio.pipeline import run_voice_audition_task
+from visuals.pipeline_task import render_storyboard_visuals_task
 
 
 class WorkerConfig(BaseSettings):
@@ -26,5 +27,5 @@ async def ping_task(ctx: dict[str, Any]) -> dict[str, str]:
 
 
 class WorkerSettings:
-    functions = [ping_task, run_voice_audition_task]
+    functions = [ping_task, run_voice_audition_task, render_storyboard_visuals_task]
     redis_settings = RedisSettings.from_dsn(config.REDIS_URL)

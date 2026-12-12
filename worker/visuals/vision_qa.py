@@ -183,8 +183,8 @@ async def analyze_frame_with_gemini(
     }
 
     models_to_try = [
-        os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
-        os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash",
+        (os.getenv("GEMINI_MODEL") or os.getenv("DEFAULT_LLM_MODEL") or "gemini-2.5-flash").strip(),
+        (os.getenv("GEMINI_FALLBACK_MODEL") or os.getenv("FALLBACK_LLM_MODEL") or "gemini-2.5-flash").strip(),
     ]
     seen: list[str] = []
     for m in models_to_try:

@@ -291,6 +291,22 @@ async def _create_blank_frame_mp4(
         raise RuntimeError(f"Blank frame fallback FFmpeg failed ({rc}): {stderr.decode(errors='replace')}")
 
 
+def pick_semantic_style_for_dialogue(spoken_text: str) -> str:
+    """Choose the best claude-animate-skill semantically for the spoken line when stock media fails."""
+    lower = (spoken_text or "").lower()
+    if any(k in lower for k in ("%", "percent", "ms", "tok/s", "benchmark", "latency", "cost", "gb", "vram", "times", "3x", "2x")):
+        return "graph"
+    if any(k in lower for k in ("map", "route", "country", "city", "region", "global", "server", "deploy")):
+        return "map-route"
+    if any(k in lower for k in ("architecture", "layer", "pipeline", "gpu", "cpu", "stack", "hardware", "kernel")):
+        return "breakdown"
+    if any(k in lower for k in ("user", "developer", "founder", "team", "people", "someone", "human")):
+        return "stick-figure"
+    if any(k in lower for k in ("what if", "imagine", "insane", "future", "world", "earth")):
+        return "zachdfilms"
+    return "minimal-graphics"
+
+
 async def resolve_segment_visual(
     segment: dict[str, Any],
     output_dir: Path | str,
@@ -302,7 +318,7 @@ async def resolve_segment_visual(
     playwright_capture_fn: PlaywrightCaptureFn | None = None,
     vision_qa_fn: Callable[..., Awaitable[VisionQAResult]] | None = None,
 ) -> WaterfallResolution:
-    """Resolve a single micro-paced visual cut via Agentic Renderer or Strict Waterfall."""
+    """Resolve a visual cut: ALWAYS run real media waterfall + Vision QA first, then wrap in StyleSkill if active."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     line_index = int(segment.get("line_index", 0))
@@ -317,29 +333,8 @@ async def resolve_segment_visual(
     exec_fn = runner or default_subprocess_runner
     qa_fn = vision_qa_fn or run_vision_qa
 
-    # Primary generator when a StyleSkill motion preset is configured.
-    if _has_style_skill_preset(segment):
-        skill = segment.get("style_skill") or segment.get("motion_preset")
-        render_res = await render_agentic_segment(
-            spoken_text=spoken_text,
-            style_skill=skill,
-            duration_ms=duration_ms,
-            output_path=out_mp4,
-            higgsfield_api_key=higgsfield_api_key,
-            runner=exec_fn,
-            transport=transport,
-        )
-        preset = extract_preset_name(skill)
-        return WaterfallResolution(
-            line_index=line_index,
-            sub_index=sub_index,
-            start_ms=start_ms,
-            end_ms=end_ms,
-            source=render_res.renderer,
-            asset_type="hyperframes" if render_res.renderer != "remotion" else "remotion",
-            output_path=render_res.output_path,
-            attempted_sources=[f"agentic:{preset}"],
-        )
+    has_skill = _has_style_skill_preset(segment)
+    active_skill = segment.get("style_skill") or segment.get("motion_preset")
 
     attempted: list[str] = []
     rejected: dict[str, str] = {}
@@ -349,73 +344,72 @@ async def resolve_segment_visual(
         else os.getenv("UNSPLASH_ACCESS_KEY", "").strip()
     )
 
-    async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
-        # Strict Waterfall: 1. Unsplash -> 2. Openverse -> 3. Wikimedia/Archive -> 4. Playwright
-        tiers: list[tuple[str, str, Callable[[], Awaitable[bytes | Path | None]]]] = [
-            (
-                "unsplash",
-                "stock_unsplash",
-                lambda: _fetch_unsplash_candidate(query, resolved_unsplash_key, client),
-            ),
-            (
-                "openverse",
-                "stock_openverse",
-                lambda: _fetch_openverse_candidate(query, client),
-            ),
-            (
-                "wikimedia_archive",
-                "source_media",
-                lambda: _fetch_wikimedia_or_archive_candidate(query, client),
-            ),
-        ]
+    resolved_media_path: Path | None = None
+    resolved_source: str | None = None
+    resolved_asset_type: str | None = None
 
-        for tier_name, asset_type, fetcher in tiers:
-            attempted.append(tier_name)
-            try:
-                candidate = await fetcher()
-            except Exception as exc:
-                rejected[tier_name] = f"fetch_error:{exc}"
-                continue
+    # 0. Pre-extracted source media asset if provided
+    pre_media = segment.get("source_media_path")
+    if pre_media and Path(str(pre_media)).is_file():
+        attempted.append("source_media")
+        resolved_media_path = Path(str(pre_media))
+        resolved_source = "source_media"
+        resolved_asset_type = "source_media"
 
-            if not candidate:
-                rejected[tier_name] = "no_results"
-                continue
+    if resolved_media_path is None:
+        async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
+            # Strict Waterfall: 1. Unsplash -> 2. Openverse -> 3. Wikimedia/Archive -> 4. Playwright
+            tiers: list[tuple[str, str, Callable[[], Awaitable[bytes | Path | None]]]] = [
+                (
+                    "unsplash",
+                    "stock_unsplash",
+                    lambda: _fetch_unsplash_candidate(query, resolved_unsplash_key, client),
+                ),
+                (
+                    "openverse",
+                    "stock_openverse",
+                    lambda: _fetch_openverse_candidate(query, client),
+                ),
+                (
+                    "wikimedia_archive",
+                    "source_media",
+                    lambda: _fetch_wikimedia_or_archive_candidate(query, client),
+                ),
+            ]
 
-            img_bytes = candidate.read_bytes() if isinstance(candidate, Path) else candidate
-            qa_res = await qa_fn(
-                image_bytes=img_bytes,
-                spoken_text=spoken_text,
-                gemini_api_key=gemini_api_key,
-                runner=exec_fn,
-                transport=transport,
-            )
-            if not qa_res.passed:
-                rejected[tier_name] = qa_res.reason
-                continue
+            for tier_name, asset_type, fetcher in tiers:
+                attempted.append(tier_name)
+                try:
+                    candidate = await fetcher()
+                except Exception as exc:
+                    rejected[tier_name] = f"fetch_error:{exc}"
+                    continue
 
-            tmp_img = Path(tempfile.mkstemp(suffix=".png")[1])
-            tmp_img.write_bytes(img_bytes)
-            await process_uploaded_segment(
-                input_path=tmp_img,
-                output_path=out_mp4,
-                duration_ms=duration_ms,
-                is_image=True,
-                runner=exec_fn,
-            )
-            return WaterfallResolution(
-                line_index=line_index,
-                sub_index=sub_index,
-                start_ms=start_ms,
-                end_ms=end_ms,
-                source=tier_name,
-                asset_type=asset_type,
-                output_path=str(out_mp4),
-                attempted_sources=attempted,
-                rejected_reasons=rejected,
-            )
+                if not candidate:
+                    rejected[tier_name] = "no_results"
+                    continue
 
-    # 4. Playwright Live Screencapture (last resort before blank fallback)
-    if target_url:
+                img_bytes = candidate.read_bytes() if isinstance(candidate, Path) else candidate
+                qa_res = await qa_fn(
+                    image_bytes=img_bytes,
+                    spoken_text=spoken_text,
+                    gemini_api_key=gemini_api_key,
+                    runner=exec_fn,
+                    transport=transport,
+                )
+                if not qa_res.passed:
+                    rejected[tier_name] = qa_res.reason
+                    continue
+
+                saved_img = out_dir / f"raw_{line_index}_{sub_index}_{tier_name}.png"
+                saved_img.write_bytes(img_bytes)
+                resolved_media_path = saved_img
+                resolved_source = tier_name
+                resolved_asset_type = asset_type
+                break
+
+    # 4. Playwright Live Screencapture (with amber highlight ring)
+    if resolved_media_path is None and target_url:
         attempted.append("playwright_live")
         capture_fn = playwright_capture_fn or capture_playwright_highlighted_screenshot
         try:
@@ -435,34 +429,92 @@ async def resolve_segment_visual(
                 transport=transport,
             )
             if qa_res.passed:
-                src_for_ffmpeg = shot_path
                 if isinstance(captured, bytes):
                     shot_path.write_bytes(captured)
+                    resolved_media_path = shot_path
                 elif isinstance(captured, Path):
-                    src_for_ffmpeg = captured
-                await process_uploaded_segment(
-                    input_path=src_for_ffmpeg,
-                    output_path=out_mp4,
-                    duration_ms=duration_ms,
-                    is_image=True,
-                    runner=exec_fn,
-                )
-                return WaterfallResolution(
-                    line_index=line_index,
-                    sub_index=sub_index,
-                    start_ms=start_ms,
-                    end_ms=end_ms,
-                    source="playwright_live",
-                    asset_type="playwright_live",
-                    output_path=str(out_mp4),
-                    attempted_sources=attempted,
-                    rejected_reasons=rejected,
-                )
-            rejected["playwright_live"] = qa_res.reason
+                    resolved_media_path = captured
+                resolved_source = "playwright_live"
+                resolved_asset_type = "playwright_live"
+            else:
+                rejected["playwright_live"] = qa_res.reason
         except Exception as exc:
             rejected["playwright_live"] = f"capture_error:{exc}"
 
-    # 5. Blank frame fallback (1080x960 solid dark frame)
+    if resolved_media_path is not None:
+        if has_skill or segment.get("wrap_with_agentic"):
+            chosen_skill = active_skill or pick_semantic_style_for_dialogue(spoken_text)
+            render_res = await render_agentic_segment(
+                spoken_text=spoken_text,
+                style_skill=chosen_skill,
+                duration_ms=duration_ms,
+                output_path=out_mp4,
+                higgsfield_api_key=higgsfield_api_key,
+                runner=exec_fn,
+                transport=transport,
+                media_asset_path=resolved_media_path,
+                gemini_api_key=gemini_api_key,
+                vision_qa_fn=qa_fn,
+            )
+            return WaterfallResolution(
+                line_index=line_index,
+                sub_index=sub_index,
+                start_ms=start_ms,
+                end_ms=end_ms,
+                source=f"{resolved_source}+{render_res.renderer}",
+                asset_type=resolved_asset_type or "hyperframes",
+                output_path=render_res.output_path,
+                attempted_sources=attempted,
+                rejected_reasons=rejected,
+            )
+
+        await process_uploaded_segment(
+            input_path=resolved_media_path,
+            output_path=out_mp4,
+            duration_ms=duration_ms,
+            is_image=resolved_media_path.suffix.lower() not in {".mp4", ".mov", ".webm", ".mkv"},
+            runner=exec_fn,
+        )
+        return WaterfallResolution(
+            line_index=line_index,
+            sub_index=sub_index,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            source=resolved_source or "stock_openverse",
+            asset_type=resolved_asset_type or "stock_openverse",
+            output_path=str(out_mp4),
+            attempted_sources=attempted,
+            rejected_reasons=rejected,
+        )
+
+    # 5. Semantic Skill Fallback when no media asset passed QA and semantic fallback is enabled
+    if has_skill or segment.get("enable_semantic_fallback"):
+        semantic_skill = active_skill or pick_semantic_style_for_dialogue(spoken_text)
+        attempted.append(f"semantic_skill:{extract_preset_name(semantic_skill)}")
+        render_res = await render_agentic_segment(
+            spoken_text=spoken_text,
+            style_skill=semantic_skill,
+            duration_ms=duration_ms,
+            output_path=out_mp4,
+            higgsfield_api_key=higgsfield_api_key,
+            runner=exec_fn,
+            transport=transport,
+            gemini_api_key=gemini_api_key,
+            vision_qa_fn=qa_fn,
+        )
+        return WaterfallResolution(
+            line_index=line_index,
+            sub_index=sub_index,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            source=f"semantic:{render_res.preset}",
+            asset_type="hyperframes" if render_res.renderer != "remotion" else "remotion",
+            output_path=render_res.output_path,
+            attempted_sources=attempted,
+            rejected_reasons=rejected,
+        )
+
+    # 6. Blank frame fallback (1080x960 solid dark frame)
     attempted.append("blank_fallback")
     await _create_blank_frame_mp4(out_mp4, duration_ms=duration_ms, runner=exec_fn)
     return WaterfallResolution(

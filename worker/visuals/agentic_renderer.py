@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -34,6 +35,7 @@ ALL_STYLE_PRESETS = HYPERFRAMES_PRESETS | REMOTION_PRESETS
 HIGGSFIELD_API_URL = "https://api.higgsfield.ai/v1/videos/generations"
 
 SubprocessRunner = Callable[[list[str]], Awaitable[tuple[int, bytes, bytes]]]
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -450,7 +452,7 @@ async def generate_agentic_code_with_llm(
     elif isinstance(style_skill, str):
         skill_md = style_skill
 
-    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+    model = (os.getenv("GEMINI_MODEL") or os.getenv("DEFAULT_LLM_MODEL") or "gemini-2.5-flash").strip()
     target_fmt = (
         "a complete self-contained Remotion TSX file calling registerRoot(RemotionRoot) with id='AgenticSegment' at 1080x960"
         if renderer == "remotion"
@@ -484,13 +486,14 @@ async def generate_agentic_code_with_llm(
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
-        async with httpx.AsyncClient(timeout=20.0, transport=transport) as client:
+        async with httpx.AsyncClient(timeout=45.0, transport=transport) as client:
             resp = await client.post(
                 url,
                 params={"key": api_key},
                 json={"contents": [{"parts": [{"text": prompt}]}]},
             )
             if resp.status_code != 200:
+                logger.warning("Agentic LLM call failed with HTTP %s: %s", resp.status_code, resp.text[:200])
                 return None
             data = resp.json()
         code = (
@@ -506,12 +509,81 @@ async def generate_agentic_code_with_llm(
             if len(lines) >= 3:
                 code = "\n".join(lines[1:-1]).strip()
         if renderer == "remotion" and "registerRoot" not in code:
+            logger.warning("Agentic Remotion output missing registerRoot(); falling back.")
             return None
         if renderer != "remotion" and "<html" not in code.lower() and "<div" not in code.lower():
+            logger.warning("Agentic HyperFrames output missing HTML/div tags; falling back.")
             return None
         return code or None
-    except Exception:
+    except Exception as exc:
+        logger.warning("Agentic LLM generation error: %s", exc)
         return None
+
+
+async def _render_media_ken_burns_fallback(
+    media_asset_path: Path,
+    duration_ms: int,
+    output_path: Path,
+    runner: SubprocessRunner,
+) -> bool:
+    """Animate a resolved local media asset with dark-grid framing & Ken Burns zoompan."""
+    if not media_asset_path.is_file():
+        return False
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    duration_s = f"{max(0.1, duration_ms / 1000.0):.3f}"
+    frames = max(1, round(duration_ms * DEFAULT_FPS / 1000.0))
+    if media_asset_path.suffix.lower() in {".mp4", ".mov", ".webm", ".mkv"}:
+        cmd = [
+            "ffmpeg", "-y", "-i", str(media_asset_path), "-t", duration_s,
+            "-vf", f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,crop={TARGET_WIDTH}:{TARGET_HEIGHT},setsar=1",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(output_path),
+        ]
+    else:
+        cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-i", str(media_asset_path), "-t", duration_s,
+            "-vf", (
+                f"scale=1200:-1,zoompan=z='min(zoom+0.0015,1.08)':d={frames}:s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={DEFAULT_FPS},"
+                "format=yuv420p"
+            ),
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(output_path),
+        ]
+    rc, _, stderr = await runner(cmd)
+    if rc != 0:
+        logger.warning("Ken Burns media fallback failed (%s): %s", rc, stderr.decode(errors="replace")[:200])
+        return False
+    return output_path.is_file()
+
+
+def _copy_media_to_build_dir(media_asset_path: Path | str | None, build_dir: Path) -> str | None:
+    """Copy a local image/video asset into build_dir as ./asset.png or ./asset.mp4 for Chromium."""
+    if not media_asset_path:
+        return None
+    src = Path(media_asset_path)
+    if not src.is_file():
+        return None
+    build_dir.mkdir(parents=True, exist_ok=True)
+    if src.suffix.lower() in {".mp4", ".mov", ".webm", ".mkv"}:
+        dest = build_dir / "asset.mp4"
+        shutil.copyfile(src, dest)
+        pub_dir = build_dir / "public"
+        pub_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, pub_dir / "asset.mp4")
+        return "./asset.mp4"
+    dest = build_dir / "asset.png"
+    pub_dir = build_dir / "public"
+    pub_dir.mkdir(parents=True, exist_ok=True)
+    pub_dest = pub_dir / "asset.png"
+    try:
+        from PIL import Image  # type: ignore[import-not-found]
+
+        with Image.open(src) as img:
+            rgb = img.convert("RGB")
+            rgb.save(dest, format="PNG")
+            rgb.save(pub_dest, format="PNG")
+    except Exception:
+        shutil.copyfile(src, dest)
+        shutil.copyfile(src, pub_dest)
+    return "./asset.png"
 
 
 async def render_agentic_segment(
@@ -524,6 +596,7 @@ async def render_agentic_segment(
     transport: httpx.AsyncBaseTransport | None = None,
     which_fn: Callable[[str], str | None] | None = None,
     media_asset_url: str | None = None,
+    media_asset_path: Path | str | None = None,
     gemini_api_key: str | None = None,
     vision_qa_fn: Callable[..., Awaitable[VisionQAResult]] | None = None,
 ) -> RenderResult:
@@ -549,12 +622,16 @@ async def render_agentic_segment(
     resolved_gemini_key = (
         gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY", "")
     ).strip()
-    resolved_media_url = media_asset_url or (
+    build_dir = out.parent / f"_build_{out.stem}"
+    local_media_ref = _copy_media_to_build_dir(media_asset_path, build_dir)
+    resolved_media_url = local_media_ref or media_asset_url or (
         style_skill.get("media_asset_url") if isinstance(style_skill, dict) else None
     )
     qa_fn = vision_qa_fn or run_vision_qa
 
     cli_bin = lookup_bin("remotion" if renderer == "remotion" else "hyperframes")
+    if not cli_bin:
+        logger.warning("CLI binary for renderer '%s' not found on PATH.", renderer)
     qa_feedback: str | None = None
     source = ""
 
@@ -570,6 +647,8 @@ async def render_agentic_segment(
             gemini_api_key=resolved_gemini_key,
             transport=transport,
         )
+        if not llm_source and resolved_gemini_key:
+            logger.warning("LLM agentic code generation returned None for preset=%s (attempt %d)", preset, attempt + 1)
         if renderer == "remotion":
             source = llm_source or build_remotion_tsx(
                 spoken_text, preset, duration_ms, style_skill=style_skill
@@ -583,8 +662,8 @@ async def render_agentic_segment(
             break
 
         if renderer == "remotion":
-            tsx_path = out.with_suffix(".tsx")
-            tsx_path.parent.mkdir(parents=True, exist_ok=True)
+            build_dir.mkdir(parents=True, exist_ok=True)
+            tsx_path = build_dir / "index.tsx"
             tsx_path.write_text(source, encoding="utf-8")
             cmd = [
                 cli_bin,
@@ -594,23 +673,26 @@ async def render_agentic_segment(
                 str(out),
                 f"--width={TARGET_WIDTH}",
                 f"--height={TARGET_HEIGHT}",
+                f"--public-dir={build_dir / 'public'}",
             ]
             rc, _, stderr = await exec_fn(cmd)
             if rc != 0:
-                raise RuntimeError(f"Remotion render failed ({rc}): {stderr.decode(errors='replace')}")
+                logger.warning("Remotion render failed (%s): %s", rc, stderr.decode(errors="replace")[:300])
+                break
         else:
-            html_path = out.with_suffix(".html")
-            html_path.parent.mkdir(parents=True, exist_ok=True)
+            build_dir.mkdir(parents=True, exist_ok=True)
+            html_path = build_dir / "index.html"
             html_path.write_text(source, encoding="utf-8")
             cmd = [
                 cli_bin,
                 "render",
-                str(html_path),
+                str(build_dir),
                 "--output",
                 str(out),
             ]
             rc, _, stderr = await exec_fn(cmd)
             if rc != 0:
+                logger.warning("HyperFrames render failed (%s): %s", rc, stderr.decode(errors="replace")[:300])
                 break
 
         # Self-heal once via Vision QA when Gemini is configured and CLI render succeeded.
@@ -630,6 +712,21 @@ async def render_agentic_segment(
         return RenderResult(
             output_path=str(out),
             renderer=renderer,
+            preset=preset,
+            width=TARGET_WIDTH,
+            height=TARGET_HEIGHT,
+            duration_ms=duration_ms,
+            cost_usd=0.0,
+            composition_source=source,
+        )
+
+    # If a real media asset was sourced, animate it with Ken Burns zoompan instead of a plain text box.
+    if media_asset_path and await _render_media_ken_burns_fallback(
+        Path(media_asset_path), duration_ms, out, exec_fn
+    ):
+        return RenderResult(
+            output_path=str(out),
+            renderer="ken_burns_media_fallback",
             preset=preset,
             width=TARGET_WIDTH,
             height=TARGET_HEIGHT,
