@@ -655,6 +655,12 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                         "render_storyboard_visuals_task",
                         {
                             "job_id": str(job.id),
+                            "source_url": seed.source_url if seed else None,
+                            "beat_blueprint": (
+                                seed.extracted_facts.get("beat_blueprint")
+                                if seed and isinstance(seed.extracted_facts, dict)
+                                else None
+                            ),
                             "output_dir": str(out_dir),
                             "compiled_preview_path": str(root / compiled_rel),
                             "master_audio_path": str(root / rev.master_audio_key) if rev.master_audio_key else None,

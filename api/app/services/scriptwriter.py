@@ -150,6 +150,20 @@ async def generate_script_revision(
         ).strip() or f"Breakdown of {seed.title}."
     else:
         persona_block = format_persona_context(creator)
+        beat_blueprint = seed.extracted_facts.get("beat_blueprint") if isinstance(seed.extracted_facts, dict) else None
+        reference_transcript = (
+            seed.extracted_facts.get("reference_transcript") if isinstance(seed.extracted_facts, dict) else None
+        )
+        blueprint_block = (
+            f"\nReference Beat Blueprint (mirror structural rhythm): {beat_blueprint}"
+            if beat_blueprint
+            else ""
+        )
+        ref_transcript_block = (
+            f"\nReference Transcript (style/pacing reference only): {reference_transcript}"
+            if reference_transcript
+            else ""
+        )
         fallback_prompt = (
             f"Creator persona: {creator.display_name} ({creator.handle})\n"
             f"Brand voice: {creator.brand_voice_prompt}\n"
@@ -157,7 +171,7 @@ async def generate_script_revision(
             f"Topic: {seed.title}\n"
             f"Facts: {seed.extracted_facts.get('facts', [])}\n"
             f"48h Delta-Proof: {seed.delta_proof.get('delta_48h_metric', '')}\n"
-            f"{selected_hook_context}\n{feedback_context}\n\n"
+            f"{selected_hook_context}\n{feedback_context}{blueprint_block}{ref_transcript_block}\n\n"
             "Write 3 distinct punchy 3-second opening hooks (each with display_text, hook_framework, and attention_score 0-100) "
             "and a concise 35-second spoken body script."
         )
@@ -173,6 +187,8 @@ async def generate_script_revision(
             delta_48h_metric=seed.delta_proof.get("delta_48h_metric", ""),
             selected_hook_context=selected_hook_context,
             feedback_context=feedback_context,
+            beat_blueprint=beat_blueprint or [],
+            reference_transcript=reference_transcript or "",
         )
         res = await invoke_stateless_llm(
             db=db,
