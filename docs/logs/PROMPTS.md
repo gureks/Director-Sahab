@@ -286,3 +286,21 @@
   - `web/`: `LedgerClient.tsx` searchable/filterable/sortable LLM traceability table + scrollable `<pre><code>` Side Drawer; `OutliersClient.tsx` background `background: true` + 3s auto-polling + safe date formatting (`21 passed`, `next build` 12/12 pages).
   - Single-job verification on `df6cc93c-1a33-414e-aed9-d7598072cb61`: migrated `.wav` files from `scratch_tmp`, ran 21-segment worker storyboard render (`playwright_live`, `stock_openverse`, `compiled_preview.mp4` 31.50s @ 30fps), and inspected 1s/3s/5s extracted frames.
 - **Decisions Triggered:** `DEC-017` (Media-first waterfall -> semantic skill fallback, background Creator Analysis polling, 50k char LLM traceability).
+
+
+## P-015
+- **Date/Time (IST):** 2026-12-13 04:04 IST
+- **Phase / Type:** Phase 4 Duration Sync Fix, 3-Stage Source Asset Harvester (`worker/research/`), Video-to-Video Beat Blueprint, & Ban Mock Whitepaper Cards
+- **Prompt:**
+> 1. Fix Audio-Video Duration Desync & Late GSAP Delays (`worker/visuals/` & `compositor`): hard duration clamp (`approved_audio_duration_ms + 300ms`), animations complete within `[start_ms, end_ms]`.
+> 2. Full Webpage / GitHub Asset Extraction (`worker/research/`): 3-Stage Harvester (`trafilatura` + `BeautifulSoup4` + GitHub API `README.md`/`docs/*.md`/images; Media Asset Downloader & Filter `>=400px` excluding shields/avatars tagged with nearest heading; Targeted Playwright DOM Screenshotter 3 crops: Hero, Architecture/Code, Benchmarks/Tables). Never fall back to unrelated Unsplash photos for software/repo hooks—use Playwright DOM crops. Video-to-video replication: yt-dlp + WhisperX + FFmpeg scene detection + batched Gemini Vision Beat-by-Beat Blueprint JSON passed to scriptwriter & storyboarder.
+> 3. Ban Generic Mock Whitepaper Cards (`prompts/agentic_video_renderer.md`).
+> 4. Re-run pipeline on `c3675e42-5615-4b3b-9748-6d5afdba8f46` and verify MP4 duration matches audio within 0.5s with zero placeholder cards.
+
+- **Outputs:**
+  - `worker/research/`: Created 3-Stage Source Ingestion & Asset Harvester (`harvester.py`: `trafilatura`, `BeautifulSoup4`, GitHub API `README.md`/`docs/*.md`/stars/release, `<400px`/shields/avatar filter + heading tags, 3 Playwright DOM crops) and Video-to-Video Replicator (`video_replicator.py`: FFmpeg `select='gt(scene,0.35)',showinfo` cut detection, keyframe extraction, batched Gemini Vision Beat-by-Beat Blueprint JSON, WPM/sentence length metrics).
+  - `worker/visuals/` & `worker/compositor/`: Added `probe_audio_duration_ms`, `clamp_segments_to_duration`, and hard `-t` duration clamping (`approved_audio_duration_ms + 300ms`) in `pipeline_task.py` and `ffmpeg_stitcher.py`; suppressed Unsplash/Openverse stock photos for software/GitHub repo URLs in `waterfall.py`; tightened animation timing (`delay: 0s`, complete inside `[start_ms, end_ms]`) in `agentic_renderer.py`. Worker pytest: `26 passed`.
+  - `prompts/agentic_video_renderer.md`: Added Rules 5 (`NO MOCK WHITEPAPER CARDS`) & 6 (`ANIMATION TIMING`).
+  - `api/`: Updated `auto_pipeline.py` (`source_url`, `beat_blueprint` dispatch) and `scriptwriter.py` (`beat_blueprint`, `reference_transcript` context). API pytest: `22 passed`.
+  - Single-job verification on `c3675e42-5615-4b3b-9748-6d5afdba8f46` (`https://github.com/tiann/iDroid`): rebuilt `worker` & `api` containers, re-ran `run_storyboard_visuals_for_job`, confirmed `master_audio.wav` (`4.160000s`) == `compiled_preview.mp4` (`4.160000s`), harvested repo images + 3 Playwright DOM crops, and visually verified extracted frames (`1s`, `2s`, `3.5s`) contain real iDroid/GitHub assets and zero mock whitepaper cards.
+- **Decisions Triggered:** `DEC-018` (Ban mock whitepaper cards in `prompts/agentic_video_renderer.md`; suppress Unsplash/Openverse stock photos for software/repo URLs in favor of harvested repo assets + Playwright DOM crops + semantic `StyleSkill`s).

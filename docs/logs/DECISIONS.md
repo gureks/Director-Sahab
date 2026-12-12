@@ -98,3 +98,12 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
   1. `POST /api/v1/outliers/analyze` runs in the background with DB status persistence (`status="running"` -> `"done"`/`"error"`), SSE notifications, and 3s UI auto-polling on `/outliers`.
   2. In `waterfall.py`, always run the real media waterfall (`source_media -> Unsplash -> Openverse -> Wikimedia/Archive -> Playwright amber-highlight`) + Vision QA first, and pass the resolved `media_asset_path` into `render_agentic_segment()` (copied as `./asset.png` or `./asset.mp4` into the HyperFrames/Remotion build dir). If no media asset is found/passes QA, fall back semantically to one of the available `StyleSkill`s matching the dialogue (instead of plain text or blank boxes).
   3. Store `prompt_text`, `output_text` (up to 50,000 chars), and `creator_id` on `token_usage_logs` for full `/ledger` observability.
+
+
+## DEC-018: Duration Clamp, 3-Stage Asset Harvester & Software Repo Stock Suppression
+- **Date:** 2026-12-13
+- **Phase:** Phase 4
+- **Decision:**
+  1. Probe `master_audio.wav` exact duration via `ffprobe` and clamp total top-visual `compiled_preview.mp4` duration to `approved_audio_duration_ms + 300ms`, with all GSAP/CSS segment animations completing inside `[start_ms, end_ms]`.
+  2. Implement 3-stage `worker/research/harvester.py` (`trafilatura` + `BeautifulSoup4` + GitHub API; `>=400px` media filter excluding shields/avatars tagged with nearest heading; 3 targeted Playwright DOM crops: Hero, Architecture/Code, Benchmarks/Tables) and `video_replicator.py` (Beat-by-Beat Blueprint JSON).
+  3. Skip Unsplash/Openverse stock photos for `github.com`/software repository URLs and explicitly ban fake mock whitepaper cards in `prompts/agentic_video_renderer.md`.
