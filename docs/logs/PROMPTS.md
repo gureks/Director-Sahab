@@ -242,3 +242,29 @@
   - `web/`: Dedicated `/jobs/[id]/timeline` page (`JobTimelinePageClient.tsx` + `TimelineEditor.tsx` with compiled video seeking, per-job style stacker, transcript search), `JobDetailClient.tsx` (always-visible audio players + `<AssetActions>`, hidden phonetic text, extracted assets gallery with green `In Use` outline, no codenames), `StyleLabClient.tsx` (View/Edit `SKILL.md`), `CreatorStudioClient.tsx` & `SidebarNav.tsx` (`Persona` naming + avatar upload).
   - Live verification: `22` API pytest, `18` worker pytest, `17` web Vitest, `next build` (15 routes), and 3 sample jobs compiled with unique `compiled_preview.mp4`s.
 - **Decisions Triggered:** `DEC-015` (HeyGen Avatar III master `audio_url` default), `DEC-016` (LLM-driven agentic renderer & dedicated `/jobs/[id]/timeline` page).
+
+
+## P-013
+- **Date/Time (IST):** 2026-12-12 19:45 IST
+- **Phase / Type:** Phase 4 Deep Root-Cause Fixes, Prompts Registry, Full GitHub Skill Preservation, & UI Overhaul (`docs/ui_ideas`)
+- **Prompt:**
+> 1. Free up extra space from docker.
+> 2. Storyboard Visuals Error on Regen Visuals- [Errno 2] No such file or directory: 'ffmpeg' . Same with generating audio. VoiceStudio Audio: error (0 files) VoiceStudio hook 1 failed after 3 attempts
+> 3. Make the system prompts accessible and editable in a different dir / file where I can edit them. For every step of the LLM call - video generation, analysis, scripts, style system; each of them requires prompt engineering and fine-tuning. Make sure that they include all the parts where realtime variables or other context is inserted as well. In the next phase, we can even introduce a new section on the frontend with all system prompts and variables, where we can tweak them and see the output in real time.
+> 4. The individual job page video generated is showing the same "sample" dir 4 video for all jobs. Fix this. All job pages are showing the same active segment video preview.
+> 5. The existing audio files are still no more visible in individual job page. For every job we should have a proper dir structure that is accessible via admin terminal as well, this will allow us to see all the files generated step by step at different stages. Use semantic or ID based nomenclature.
+> 6. The timeline editor is supposed to show the entire compiled video, and when a timestamp card is clicked, it automatically moves to that particular timestamp. Currently it shows just the 1-3s clip of that section.
+> 7. The trend connectors and creator connectors polls should have a sort by published date field, or created date as well.
+> 8. The creator analysis sections stays as "creator analysis". The creator / persona that we're creating in Studio gets renamed to Avatar.
+> 9. Design style learning lab seems to be compressing the actual complete style from the internet sourced skills to a custom smaller version; that reduces the quality of generation and removes the details. We need to preserve every detail from the Github sourced skill, and use it exactly how it's documentation proposes. Create a more agentic way to handle this, deterministic way seems to be failing us in terms of quality loss.
+> 10. Frontend UX Overhaul wasn't executed. Refer docs/ui_ideas. don't remove anything from current individual job page. But align it with ui_ideas. Ensure that you go through the entire page and make it more intuitive, progressive disclosed, and user friendly. Don't remove any of the layout elements, just structure it better aligned with the UX inspiration shared.
+> 11. Once agentic renderer is implemented, then restart the visual generation step for at least 3 jobs for which hook has been approved.
+> Run /swarm to trigger parallel coding and verifier agents for remaining tasks.
+
+- **Outputs:**
+  - `docker-compose.yml`, `api/Dockerfile`, `.gitignore`, `prompts/`: pruned 7GB+ unused Docker containers/build cache, added `ffmpeg` to `api/Dockerfile`, mounted `./data/assets:/data/tmp` & `./prompts:/app/prompts` for host inspection & live prompt editing, created 7 editable `prompts/*.md` templates.
+  - `api/`: `prompt_loader.py` wired into `scriptwriter.py`, `ingestion.py`, `feedback_compiler.py`, `outliers.py`, `styles.py`; bundled full uncompressed `SKILL.md` (4.6k–11k chars) + `template.html` (17.7k–55.2k chars) from `maverickmaltin/claude-animate-skills` into `api/app/core/skills_repo/`; removed `samples_p4` cross-job reuse in `auto_pipeline.py`; added `published_at`/`created_at` sorting in `connectors.py` & `outliers.py` (`22 passed`).
+  - `worker/`: `agentic_renderer.py` & `vision_qa.py` dynamically load `prompts/*.md` and full `SKILL.md` + `template.html` + `media_asset_url` with 1-retry Vision QA self-heal loop (`20 passed`).
+  - `web/`: 3-column `JobDetailClient.tsx` aligned with `docs/ui_ideas/individual job page.png`, `TimelineEditor.tsx` full compiled video playback & click-to-seek, `Avatar Studio` vs `Creator Analysis` naming, and date sorting (`21 passed`, `next build` 12/12 pages).
+  - Regenerated unique `compiled_preview.mp4`s under `data/assets/jobs/<job_id>/rev_1/` for 3 hook-approved jobs (`df6cc93c...`, `3a87696f...`, `c9679fc5...`).
+- **Decisions Triggered:** Host-mounted `./data/assets` & `./prompts` volumes; full GitHub `claude-animate-skills` preservation in `skills_repo/`.
