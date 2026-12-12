@@ -67,12 +67,13 @@ describe("SidebarNav", () => {
       </SidebarNav>
     );
     expect(screen.getByText("Workspace")).toBeTruthy();
-    expect(screen.getByText("Personas & Feeds")).toBeTruthy();
+    expect(screen.getByText("Avatars & Feeds")).toBeTruthy();
+    expect(screen.getByText("Creator Analysis")).toBeTruthy();
     expect(screen.getByText("Observability")).toBeTruthy();
 
-    const creatorLink = screen.getByText("Persona Studio").closest("li")!;
+    const creatorLink = screen.getByText("Avatar Studio").closest("li")!;
     fireEvent.mouseEnter(creatorLink);
-    expect(screen.getByText("All Personas")).toBeTruthy();
-    expect(screen.getByText("New Persona")).toBeTruthy();
+    expect(screen.getByText("All Avatars")).toBeTruthy();
+    expect(screen.getByText("New Avatar")).toBeTruthy();
   });
 });

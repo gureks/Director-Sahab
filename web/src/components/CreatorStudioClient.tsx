@@ -337,9 +337,9 @@ export function CreatorStudioClient({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Persona &amp; Avatar Studio</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Avatar Studio</h1>
           <p className="text-sm text-muted-foreground">
-            Manage persona identities, avatars, VoiceStudio IDs, and HeyGen look pools.
+            Manage avatars, VoiceStudio IDs, and HeyGen look pools.
           </p>
         </div>
         <Button
@@ -349,14 +349,14 @@ export function CreatorStudioClient({
           }}
         >
           <Plus className="mr-2 h-4 w-4" />
-          New Persona
+          New Avatar
         </Button>
       </div>
 
       {form && (
         <Card className="border-primary/50">
           <CardHeader>
-            <CardTitle>{form.id ? `Edit ${form.handle}` : "Create Persona"}</CardTitle>
+            <CardTitle>{form.id ? `Edit ${form.handle}` : "Create Avatar"}</CardTitle>
           </CardHeader>
           <CardContent>
             <form onSubmit={handleSave} className="space-y-4">
@@ -374,7 +374,7 @@ export function CreatorStudioClient({
                     </div>
                   )}
                   <div className="space-y-1">
-                    <Label className="text-xs font-semibold">Persona Avatar Image</Label>
+                    <Label className="text-xs font-semibold">Avatar Image</Label>
                     <div>
                       <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium hover:bg-accent">
                         <Upload className="h-3.5 w-3.5" />
@@ -670,7 +670,7 @@ export function CreatorStudioClient({
                   Cancel
                 </Button>
                 <Button type="submit" disabled={saving}>
-                  {saving ? "Saving..." : "Save Persona"}
+                  {saving ? "Saving..." : "Save Avatar"}
                 </Button>
               </div>
             </form>

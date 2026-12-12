@@ -61,8 +61,9 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
   const [selectedRun, setSelectedRun] = useState<OutlierAnalysisRecord | null>(null);
   const [selectedVideo, setSelectedVideo] = useState<OutlierVideo | null>(null);
   const [videoFilter, setVideoFilter] = useState<"all" | "shortlisted" | "dropped">("all");
-  const [sortKey, setSortKey] = useState<"views" | "multiplier" | "title" | "status">("views");
+  const [sortKey, setSortKey] = useState<"views" | "multiplier" | "title" | "status" | "published_at">("views");
   const [sortAsc, setSortAsc] = useState(false);
+  const [creatorSortAsc, setCreatorSortAsc] = useState(false);
   const [profileUrl, setProfileUrl] = useState("");
   const [running, setRunning] = useState(false);
   const [repollingId, setRepollingId] = useState<string | null>(null);
@@ -145,6 +146,11 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
       ? (allVideos.reduce((acc, v) => acc + Number(v.multiplier || 0), 0) / allVideos.length).toFixed(2)
       : "0.00";
 
+  const sortedAnalyses = [...analyses].sort((a, b) => {
+    const cmp = new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+    return creatorSortAsc ? cmp : -cmp;
+  });
+
   const visibleVideos = (selectedRun?.videos || [])
     .filter((v) => videoFilter === "all" || v.status === videoFilter)
     .sort((a, b) => {
@@ -153,6 +159,9 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
       else if (sortKey === "multiplier") cmp = a.multiplier - b.multiplier;
       else if (sortKey === "title") cmp = a.title.localeCompare(b.title);
       else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
+      else if (sortKey === "published_at") {
+        cmp = new Date(a.published_at || 0).getTime() - new Date(b.published_at || 0).getTime();
+      }
       return sortAsc ? cmp : -cmp;
     });
 
@@ -230,7 +239,17 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
       {/* Level 1: Grouped View */}
       {!selectedRun ? (
         <div id="grouped" className="space-y-3">
-          <h2 className="text-lg font-semibold">Analyzed Creators ({analyses.length})</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">Analyzed Creators ({analyses.length})</h2>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCreatorSortAsc((v) => !v)}
+            >
+              <ArrowUpDown className="mr-1.5 h-3.5 w-3.5" />
+              Created Date ({creatorSortAsc ? "Oldest" : "Newest"})
+            </Button>
+          </div>
           {analyses.length === 0 ? (
             <Card>
               <CardContent className="py-8 text-center text-sm text-muted-foreground">
@@ -239,7 +258,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
             </Card>
           ) : (
             <div className="grid gap-4 md:grid-cols-3">
-              {analyses.map((run) => (
+              {sortedAnalyses.map((run) => (
                 <Card
                   key={run.id}
                   onClick={() => {
@@ -266,6 +285,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                     <div>Sample: {run.sample_size} Shorts</div>
                     <div>Median: {run.median_views.toLocaleString()} views</div>
                     <div>3x Threshold: {run.threshold_views.toLocaleString()} views</div>
+                    <div>Created: {run.created_at ? new Date(run.created_at).toLocaleDateString() : "—"}</div>
                     <div className="flex items-center justify-between pt-2">
                       <div className="flex gap-1.5">
                         <Badge variant="success">{run.shortlisted_count} shortlisted</Badge>
@@ -370,6 +390,11 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                         Multiplier <ArrowUpDown className="h-3 w-3" />
                       </span>
                     </th>
+                    <th className="py-2 pr-3 cursor-pointer" onClick={() => toggleSort("published_at")}>
+                      <span className="inline-flex items-center gap-1">
+                        Published <ArrowUpDown className="h-3 w-3" />
+                      </span>
+                    </th>
                     <th className="py-2 cursor-pointer" onClick={() => toggleSort("status")}>
                       <span className="inline-flex items-center gap-1">
                         Status / Drop Reason <ArrowUpDown className="h-3 w-3" />
@@ -387,6 +412,9 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                       <td className="py-2.5 pr-3 font-medium">{v.title}</td>
                       <td className="py-2.5 pr-3 font-mono">{v.views.toLocaleString()}</td>
                       <td className="py-2.5 pr-3 font-mono">{v.multiplier}x</td>
+                      <td className="py-2.5 pr-3 text-xs text-muted-foreground whitespace-nowrap">
+                        {v.published_at ? new Date(v.published_at).toLocaleDateString() : "—"}
+                      </td>
                       <td className="py-2.5">
                         <Badge variant={v.status === "shortlisted" ? "success" : "warning"}>
                           {v.status}

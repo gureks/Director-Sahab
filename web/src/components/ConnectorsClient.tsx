@@ -63,7 +63,9 @@ export function ConnectorsClient({
   const [dashboard, setDashboard] = useState<TrendDashboardData>(initialDashboard);
   const [filter, setFilter] = useState<"all" | "shortlisted" | "dropped">("all");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
-  const [sortKey, setSortKey] = useState<"score" | "title" | "source" | "status" | "engagement">("score");
+  const [sortKey, setSortKey] = useState<
+    "score" | "title" | "source" | "status" | "engagement" | "published_at" | "created_at"
+  >("score");
   const [sortAsc, setSortAsc] = useState(false);
   const [pollingId, setPollingId] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
@@ -131,6 +133,11 @@ export function ConnectorsClient({
       else if (sortKey === "source") cmp = (a.connector_name || "").localeCompare(b.connector_name || "");
       else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
       else if (sortKey === "engagement") cmp = (a.metrics?.engagement ?? 0) - (b.metrics?.engagement ?? 0);
+      else if (sortKey === "published_at") {
+        cmp = new Date(a.published_at || 0).getTime() - new Date(b.published_at || 0).getTime();
+      } else if (sortKey === "created_at") {
+        cmp = new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime();
+      }
       return sortAsc ? cmp : -cmp;
     });
 
@@ -324,13 +331,19 @@ export function ConnectorsClient({
                 <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("engagement")}>
                   <span className="inline-flex items-center gap-1">Metrics <ArrowUpDown className="h-3 w-3" /></span>
                 </th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("published_at")}>
+                  <span className="inline-flex items-center gap-1">Published <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
+                <th className="py-2 pr-4 cursor-pointer" onClick={() => toggleSort("created_at")}>
+                  <span className="inline-flex items-center gap-1">Created <ArrowUpDown className="h-3 w-3" /></span>
+                </th>
                 <th className="py-2">Action</th>
               </tr>
             </thead>
             <tbody>
               {visibleItems.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-6 text-center text-muted-foreground">
+                  <td colSpan={8} className="py-6 text-center text-muted-foreground">
                     No scraped items yet. Click &quot;Poll Now&quot; on any connector above.
                   </td>
                 </tr>
@@ -360,6 +373,12 @@ export function ConnectorsClient({
                     <td className="py-2.5 pr-4 text-xs text-muted-foreground">
                       <div>Eng: {item.metrics?.engagement ?? 0}</div>
                       {item.metrics?.age_hours != null && <div>Age: {item.metrics.age_hours}h</div>}
+                    </td>
+                    <td className="py-2.5 pr-4 text-xs text-muted-foreground whitespace-nowrap">
+                      {item.published_at ? new Date(item.published_at).toLocaleDateString() : "—"}
+                    </td>
+                    <td className="py-2.5 pr-4 text-xs text-muted-foreground whitespace-nowrap">
+                      {item.created_at ? new Date(item.created_at).toLocaleDateString() : "—"}
                     </td>
                     <td className="py-2.5">
                       <Button

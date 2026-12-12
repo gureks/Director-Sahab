@@ -56,15 +56,15 @@ export const NAV_CATEGORIES: NavCategory[] = [
     ],
   },
   {
-    title: "Personas & Feeds",
+    title: "Avatars & Feeds",
     items: [
       {
-        label: "Persona Studio",
+        label: "Avatar Studio",
         href: "/creators",
         icon: Users,
         subItems: [
-          { label: "All Personas", href: "/creators" },
-          { label: "New Persona", href: "/creators?new=1" },
+          { label: "All Avatars", href: "/creators" },
+          { label: "New Avatar", href: "/creators?new=1" },
         ],
       },
       {
@@ -77,7 +77,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
         ],
       },
       {
-        label: "Persona Outliers",
+        label: "Creator Analysis",
         href: "/outliers",
         icon: TrendingUp,
         subItems: [

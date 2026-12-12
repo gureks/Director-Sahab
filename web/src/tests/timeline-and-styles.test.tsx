@@ -429,4 +429,21 @@ describe("TimelineEditor", () => {
       );
     });
   });
+
+  it("always shows compiled video when available and seeks currentTime on segment click", async () => {
+    render(
+      <TimelineEditor
+        jobId="job-100"
+        accessToken="tok"
+        initialSegments={SAMPLE_SEGMENTS}
+        compiledPreviewKey="jobs/job-100/rev_1/compiled_preview.mp4"
+      />
+    );
+
+    const video = screen.getByTestId("timeline-compiled-video") as HTMLVideoElement;
+    expect(video.getAttribute("src")).toContain("compiled_preview.mp4");
+
+    fireEvent.click(screen.getByTestId("timeline-segment-row-1"));
+    expect(video.currentTime).toBe(1.5);
+  });
 });

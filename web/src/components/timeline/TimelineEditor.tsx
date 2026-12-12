@@ -52,6 +52,7 @@ interface TimelineEditorProps {
   accessToken: string;
   initialSegments?: TimelineSegment[];
   compiledPreviewKey?: string | null;
+  finalVideoKey?: string | null;
   availableStyles?: StyleOption[];
   orderedStyleIds?: string[];
   onSaveStyleStack?: (ids: string[]) => Promise<void>;
@@ -94,6 +95,7 @@ export function TimelineEditor({
   accessToken,
   initialSegments,
   compiledPreviewKey,
+  finalVideoKey,
   availableStyles = [],
   orderedStyleIds = EMPTY_STYLE_IDS,
   onSaveStyleStack,
@@ -109,13 +111,42 @@ export function TimelineEditor({
   const [transcriptQuery, setTranscriptQuery] = useState("");
   const [regenLoading, setRegenLoading] = useState(false);
   const [localStackIds, setLocalStackIds] = useState<string[]>(orderedStyleIds);
+  const [fetchedCompiledKey, setFetchedCompiledKey] = useState<string | null>(null);
   const compiledVideoRef = useRef<HTMLVideoElement | null>(null);
   const orderedStyleKey = orderedStyleIds.join(",");
+  const effectiveCompiledKey = compiledPreviewKey || finalVideoKey || fetchedCompiledKey;
 
   useEffect(() => {
     setLocalStackIds(orderedStyleIds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderedStyleKey]);
+
+  useEffect(() => {
+    if (compiledPreviewKey || finalVideoKey || !accessToken) return;
+    let cancelled = false;
+    apiFetch<{
+      job?: {
+        artifacts?: {
+          compiled_preview_key?: string;
+          final_video_key?: string;
+          top_preview_key?: string;
+        };
+      };
+    }>(`/api/v1/seeds/jobs/${jobId}`, accessToken)
+      .then((data) => {
+        if (cancelled) return;
+        const key =
+          data?.job?.artifacts?.compiled_preview_key ||
+          data?.job?.artifacts?.final_video_key ||
+          data?.job?.artifacts?.top_preview_key ||
+          null;
+        if (key) setFetchedCompiledKey(key);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, accessToken, compiledPreviewKey, finalVideoKey]);
 
   const handleSelectSegment = (seg: TimelineSegment) => {
     setActiveLineIndex(seg.line_index);
@@ -368,7 +399,7 @@ export function TimelineEditor({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {compiledPreviewKey ? "Compiled Video Preview" : "Active Segment Preview"}
+              {effectiveCompiledKey ? "Compiled Video Preview" : "Active Segment Preview"}
             </span>
             {activeSegment && (
               <Badge variant="outline" className="font-mono text-[11px]">
@@ -377,14 +408,15 @@ export function TimelineEditor({
             )}
           </div>
 
-          {compiledPreviewKey ? (
+          {effectiveCompiledKey ? (
             <div className="space-y-3">
               <div className="overflow-hidden rounded-md border border-border bg-black/90">
                 <video
                   ref={compiledVideoRef}
+                  data-testid="timeline-compiled-video"
                   controls
                   className="aspect-[9/16] max-h-[520px] w-full object-contain"
-                  src={resolvePreviewSrc(compiledPreviewKey)}
+                  src={resolvePreviewSrc(effectiveCompiledKey)}
                 />
               </div>
               {activeSegment && (
@@ -401,7 +433,7 @@ export function TimelineEditor({
                 </div>
               )}
               <AssetActions
-                assetKey={compiledPreviewKey}
+                assetKey={effectiveCompiledKey}
                 title={`Compiled Timeline (${segments.length} cuts)`}
                 accessToken={accessToken}
                 onNotify={onNotify}
