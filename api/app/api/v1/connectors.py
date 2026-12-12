@@ -140,15 +140,26 @@ async def poll_connector(
 @router.get("/items", response_model=TrendDashboardOut)
 async def list_trend_items(
     status_filter: str | None = Query(default=None, alias="status"),
+    sort_by: str = Query(default="created_at"),
+    sort_dir: str = Query(default="desc"),
     auth: AuthContext = Depends(get_auth_context),
     db: AsyncSession = Depends(get_db),
 ) -> TrendDashboardOut:
     """Return scraped trend items with scoring metrics and shortlist/drop breakdown."""
+    sort_col = {
+        "published_at": TrendItem.published_at,
+        "created_at": TrendItem.created_at,
+        "score": TrendItem.score,
+    }.get(sort_by, TrendItem.created_at)
+    is_asc = sort_dir.lower() == "asc"
+    primary_order = (
+        sort_col.asc().nulls_last() if is_asc else sort_col.desc().nulls_last()
+    )
     stmt = (
         select(TrendItem, FeedConnector.name)
         .join(FeedConnector, FeedConnector.id == TrendItem.connector_id)
         .where(TrendItem.workspace_id == auth.workspace_id)
-        .order_by(TrendItem.created_at.desc(), TrendItem.score.desc())
+        .order_by(primary_order, TrendItem.score.desc())
         .limit(200)
     )
     rows = (await db.execute(stmt)).all()

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.tables import Creator, ProductionJob, TopicSeed
 from app.services.llm_client import invoke_stateless_llm
+from app.services.prompt_loader import load_prompt
 
 DELTA_PROOF_SCHEMA = {
     "type": "object",
@@ -56,13 +57,20 @@ async def run_delta_proof_fact_check(
             "verification_notes": "Configure GEMINI_API_KEY in .env for live 48h Delta-Proof grounding.",
         }
 
-    prompt = (
+    fallback_prompt = (
         "You are a technical fact-checker with live Google Search access. "
         "Verify the source below and return ONLY valid JSON with keys: "
         '"title" (string), "key_facts" (array of 3-5 strings), '
         '"delta_48h_metric" (string with a verified update/metric from the last 48h), '
         '"fact_check_verdict" ("verified" or "needs_caution"), "verification_notes" (string).\n\n'
         f"Title hint: {title or 'N/A'}\nURL: {url or 'N/A'}\nSource:\n{source_text}"
+    )
+    prompt = load_prompt(
+        "delta_proof",
+        fallback=fallback_prompt,
+        title=title or "N/A",
+        source_url=url or "N/A",
+        source_text=source_text,
     )
     try:
         res = await invoke_stateless_llm(

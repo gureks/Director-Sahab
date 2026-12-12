@@ -2,7 +2,7 @@ import asyncio
 import statistics
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,17 +18,55 @@ router = APIRouter(prefix="/outliers", tags=["outliers"])
 
 @router.get("", response_model=list[OutlierAnalysisOut])
 async def list_outlier_analyses(
+    sort_by: str = Query(default="created_at"),
+    sort_dir: str = Query(default="desc"),
     auth: AuthContext = Depends(get_auth_context),
     db: AsyncSession = Depends(get_db),
-) -> list[OutlierAnalysis]:
+) -> list[OutlierAnalysisOut]:
     """List creator outlier analysis runs for the active workspace."""
+    is_asc = sort_dir.lower() == "asc"
+    order_expr = OutlierAnalysis.created_at.asc() if is_asc else OutlierAnalysis.created_at.desc()
     stmt = (
         select(OutlierAnalysis)
         .where(OutlierAnalysis.workspace_id == auth.workspace_id)
-        .order_by(OutlierAnalysis.created_at.desc())
+        .order_by(order_expr)
         .limit(50)
     )
-    return list((await db.execute(stmt)).scalars().all())
+    records = list((await db.execute(stmt)).scalars().all())
+    results: list[OutlierAnalysisOut] = []
+    for record in records:
+        videos = list(record.videos or [])
+        if sort_by == "published_at":
+            videos = sorted(
+                videos,
+                key=lambda v: str(v.get("published_at") or ""),
+                reverse=not is_asc,
+            )
+        results.append(
+            OutlierAnalysisOut(
+                id=record.id,
+                creator_profile_url=record.creator_profile_url,
+                creator_handle=record.creator_handle,
+                sample_size=record.sample_size,
+                median_views=record.median_views,
+                threshold_views=record.threshold_views,
+                videos=videos,
+                shortlisted_count=record.shortlisted_count,
+                dropped_count=record.dropped_count,
+                processing_steps=[],
+                created_at=record.created_at,
+            )
+        )
+    if sort_by == "published_at":
+        results.sort(
+            key=lambda r: (
+                max((str(v.get("published_at") or "") for v in r.videos), default="")
+                if not is_asc
+                else min((str(v.get("published_at") or "99999999") for v in r.videos), default="99999999")
+            ),
+            reverse=not is_asc,
+        )
+    return results
 
 
 @router.post("/analyze", response_model=OutlierAnalysisOut, status_code=status.HTTP_201_CREATED)

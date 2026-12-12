@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 from yt_dlp import YoutubeDL
 
 from app.core.config import settings
+from app.services.prompt_loader import load_prompt
 
 
 def _normalize_profile_url(profile_url: str) -> tuple[str, list[str]]:
@@ -143,10 +144,28 @@ async def analyze_creator_outliers(
             dropped += 1
 
         hook_formula = f"Short Hook Pattern: '{title[:70]}'"
-        summary = (
-            f"Views: {views:,} ({multiplier}x median, {duration_sec}s). "
-            + ("Outlier Short ready for Delta-Proof remix." if is_outlier else f"Dropped: {drop_reason}")
-        )
+        if is_outlier:
+            _ = load_prompt(
+                "outlier_analysis",
+                fallback=(
+                    f"Analyze why this YouTube Short outperformed {handle}'s median views: "
+                    f"{title} ({views:,} views, {multiplier}x median)."
+                ),
+                creator_handle=handle,
+                video_title=title,
+                views=f"{views:,}",
+                median_views=f"{median_views:,}",
+                outlier_ratio=multiplier,
+            )
+            summary = (
+                f"Views: {views:,} ({multiplier}x median, {duration_sec}s). "
+                "Outlier Short ready for Delta-Proof remix."
+            )
+        else:
+            summary = (
+                f"Views: {views:,} ({multiplier}x median, {duration_sec}s). "
+                f"Dropped: {drop_reason}"
+            )
 
         analyzed_videos.append(
             {

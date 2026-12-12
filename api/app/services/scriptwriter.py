@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.models.tables import Creator, FeedbackEvent, ProductionJob, ScriptRevision, TopicSeed
 from app.services.llm_client import invoke_stateless_llm
 from app.services.phonetic_normalizer import normalize_tts_script
+from app.services.prompt_loader import load_prompt
 
 SCRIPT_SCHEMA = {
     "type": "object",
@@ -149,7 +150,7 @@ async def generate_script_revision(
         ).strip() or f"Breakdown of {seed.title}."
     else:
         persona_block = format_persona_context(creator)
-        prompt = (
+        fallback_prompt = (
             f"Creator persona: {creator.display_name} ({creator.handle})\n"
             f"Brand voice: {creator.brand_voice_prompt}\n"
             f"{persona_block}\n"
@@ -159,6 +160,19 @@ async def generate_script_revision(
             f"{selected_hook_context}\n{feedback_context}\n\n"
             "Write 3 distinct punchy 3-second opening hooks (each with display_text, hook_framework, and attention_score 0-100) "
             "and a concise 35-second spoken body script."
+        )
+        prompt = load_prompt(
+            "scriptwriter",
+            fallback=fallback_prompt,
+            creator_display_name=creator.display_name,
+            creator_handle=creator.handle,
+            brand_voice_prompt=creator.brand_voice_prompt or "",
+            persona_block=persona_block,
+            topic_title=seed.title,
+            extracted_facts=seed.extracted_facts.get("facts", []),
+            delta_48h_metric=seed.delta_proof.get("delta_48h_metric", ""),
+            selected_hook_context=selected_hook_context,
+            feedback_context=feedback_context,
         )
         res = await invoke_stateless_llm(
             db=db,

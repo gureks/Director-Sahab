@@ -1,5 +1,6 @@
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -12,8 +13,21 @@ from app.core.db import get_db
 from app.core.security import AuthContext, get_auth_context
 from app.models.tables import ProductionJob, StyleSkill
 from app.services.llm_client import invoke_stateless_llm
+from app.services.prompt_loader import load_prompt
 
 router = APIRouter(prefix="/styles", tags=["styles"])
+
+SKILLS_REPO_DIR = Path(__file__).resolve().parent.parent / "core" / "skills_repo"
+
+
+def _load_builtin_skill_files(name: str) -> tuple[str | None, str | None]:
+    """Load complete SKILL.md and template.html from skills_repo/<name>/ without truncation."""
+    skill_dir = SKILLS_REPO_DIR / name
+    md_path = skill_dir / "SKILL.md"
+    html_path = skill_dir / "template.html"
+    raw_md = md_path.read_text(encoding="utf-8") if md_path.is_file() else None
+    template_html = html_path.read_text(encoding="utf-8") if html_path.is_file() else None
+    return raw_md, template_html
 
 BUILTIN_ANIMATE_SKILLS: list[dict[str, Any]] = [
     {
@@ -158,22 +172,33 @@ async def ensure_builtin_styles(db: AsyncSession, workspace_id: uuid.UUID) -> li
             "Incorporate any approved real media assets as background/callout layers, animate key metrics or text "
             "synchronously over 1-2s micro-cuts, and keep high contrast for mobile readability.\n"
         )
+        repo_md, repo_html = _load_builtin_skill_files(preset["name"])
+        full_md = repo_md if repo_md else default_md
+        spec = dict(preset["style_spec"])
+        if repo_html:
+            spec["template_html"] = repo_html
+
         if preset["name"] not in existing_by_name:
             skill = StyleSkill(
                 workspace_id=workspace_id,
                 name=preset["name"],
                 origin_type=preset["origin_type"],
                 source_url=preset["source_url"],
-                raw_markdown=default_md,
-                style_spec=preset["style_spec"],
+                raw_markdown=full_md,
+                style_spec=spec,
             )
             db.add(skill)
             existing.append(skill)
             changed = True
         else:
             existing_skill = existing_by_name[preset["name"]]
-            if not existing_skill.raw_markdown:
-                existing_skill.raw_markdown = default_md
+            if len(existing_skill.raw_markdown or "") < 1500:
+                existing_skill.raw_markdown = full_md
+                changed = True
+            if repo_html and not (existing_skill.style_spec or {}).get("template_html"):
+                updated_spec = dict(existing_skill.style_spec or {})
+                updated_spec["template_html"] = repo_html
+                existing_skill.style_spec = updated_spec
                 changed = True
     if changed:
         await db.commit()
@@ -258,16 +283,22 @@ async def extract_style_from_video(
             },
             "required": ["name", "renderer", "motion_preset"],
         }
+        fallback_prompt = (
+            f"Analyze the visual editing style, color palette, typography, and motion pacing "
+            f"typical of this reference video URL: {payload.video_url}. "
+            f"Return a concise StyleSkill specification."
+        )
+        prompt = load_prompt(
+            "style_extractor",
+            fallback=fallback_prompt,
+            video_url=payload.video_url,
+        )
         res = await invoke_stateless_llm(
             db=db,
             workspace_id=auth.workspace_id,
             job_id=None,
             step_name="extract_video_style",
-            prompt=(
-                f"Analyze the visual editing style, color palette, typography, and motion pacing "
-                f"typical of this reference video URL: {payload.video_url}. "
-                f"Return a concise StyleSkill specification."
-            ),
+            prompt=prompt,
             response_schema=schema,
         )
         out = res.get("output") or {}

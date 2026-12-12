@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.models.tables import Creator, FeedbackEvent, ProductionJob
 from app.services.llm_client import invoke_stateless_llm
+from app.services.prompt_loader import load_prompt
 
 FEEDBACK_SCHEMA = {
     "type": "object",
@@ -93,11 +94,19 @@ async def compile_and_apply_feedback(
     job, creator = row
 
     if settings.GEMINI_API_KEY:
-        prompt = (
+        fallback_prompt = (
             "Classify this video director feedback into deterministic directives "
             "(SET_SPEECH_RATE, UPSERT_PHONETIC_RULE, REPLACE_SEGMENT_VISUAL, REWRITE_LINE) "
             "and choose rerun_from_stage (SCRIPT_REVIEW, VOICE_AUDITION, STORYBOARD_VISUALS).\n"
             f"Feedback: {raw_feedback}"
+        )
+        prompt = load_prompt(
+            "feedback_compiler",
+            fallback=fallback_prompt,
+            raw_feedback=raw_feedback,
+            creator_handle=creator.handle,
+            current_speech_rate=float(job.speech_rate_override or creator.default_speech_rate or 1.15),
+            phonetic_dictionary=creator.phonetic_dictionary or {},
         )
         res = await invoke_stateless_llm(
             db=db,

@@ -153,6 +153,38 @@ def _assets_root() -> Path:
     return Path(os.getenv("LOCAL_ASSETS_DIR", "/data/tmp"))
 
 
+def _detect_existing_audio_on_disk(
+    job_id: uuid.UUID | str,
+    revision_number: int,
+    num_hooks: int = 3,
+) -> dict[str, Any]:
+    """Inspect disk under jobs/{job_id}/rev_{revision_number}/ for existing WAV files."""
+    root = _assets_root()
+    rev_dir = f"jobs/{job_id}/rev_{revision_number}"
+    hooks_audio: list[str] = []
+    for idx in range(1, max(1, num_hooks) + 1):
+        rel = f"{rev_dir}/hook_{idx}.wav"
+        p = root / rel
+        if p.is_file() and p.stat().st_size > 0:
+            hooks_audio.append(rel)
+
+    body_rel = f"{rev_dir}/body.wav"
+    body_path = root / body_rel
+    body_key = body_rel if (body_path.is_file() and body_path.stat().st_size > 0) else None
+
+    master_rel = f"{rev_dir}/master_audio.wav"
+    master_path = root / master_rel
+    master_key = master_rel if (master_path.is_file() and master_path.stat().st_size > 0) else None
+
+    has_any = bool(hooks_audio or body_key or master_key)
+    return {
+        "has_any": has_any,
+        "hooks_audio": hooks_audio,
+        "body_audio_key": body_key,
+        "master_audio_key": master_key or body_key,
+    }
+
+
 def _concat_wavs_ffmpeg(wav_paths: list[Path], out_wav: Path) -> bool:
     """Concatenate hook + body WAV files into master_audio.wav using FFmpeg."""
     existing = [p for p in wav_paths if p.is_file() and p.stat().st_size > 0]
@@ -338,7 +370,7 @@ async def _process_single_job_to_voice_audition(job_id: uuid.UUID, workspace_id:
                                 h.get("phonetic_text") or h.get("display_text", ""),
                                 creator.voicestudio_voice_id,
                                 speed,
-                                f"/data/tmp/{key}",
+                                str(_assets_root() / key),
                             ),
                             step_label=f"VoiceStudio hook {idx}",
                         )
@@ -359,7 +391,7 @@ async def _process_single_job_to_voice_audition(job_id: uuid.UUID, workspace_id:
                             rev.body_phonetic_text or rev.body_display_text,
                             creator.voicestudio_voice_id,
                             speed,
-                            f"/data/tmp/{body_key}",
+                            str(_assets_root() / body_key),
                         ),
                         step_label="VoiceStudio body",
                     )
@@ -390,26 +422,50 @@ async def _process_single_job_to_voice_audition(job_id: uuid.UUID, workspace_id:
                         stage="VOICE_AUDITION",
                     )
                 except Exception as audio_exc:
-                    job.artifacts = {
-                        **_append_task_log(
-                            job.artifacts,
-                            "VoiceStudio Error",
-                            "error",
-                            str(audio_exc),
-                        ),
-                        "audio_status": "error",
-                        "audio_error": str(audio_exc),
-                    }
-                    job.stage = "VOICE_AUDITION"
-                    await db.commit()
-                    await publish_notification(
-                        workspace_id=workspace_id,
-                        level="error",
-                        title=f"VoiceStudio Error ({creator.handle})",
-                        message=str(audio_exc),
-                        job_id=job.id,
-                        stage="VOICE_AUDITION",
+                    disk_audio = _detect_existing_audio_on_disk(
+                        job.id,
+                        rev.revision_number,
+                        len(rev.hooks or []),
                     )
+                    if disk_audio["has_any"]:
+                        if disk_audio["master_audio_key"]:
+                            rev.master_audio_key = disk_audio["master_audio_key"]
+                        job.artifacts = {
+                            **_append_task_log(
+                                job.artifacts,
+                                "Ready for Hook Approval",
+                                "done",
+                                "Detected existing audio files on disk; ready for Hook Approval.",
+                            ),
+                            "audio_status": "ready",
+                            "audio_error": None,
+                            "hooks_audio": disk_audio["hooks_audio"],
+                            "body_audio_key": disk_audio["body_audio_key"],
+                            "master_audio_key": disk_audio["master_audio_key"],
+                        }
+                        job.stage = "VOICE_AUDITION"
+                        await db.commit()
+                    else:
+                        job.artifacts = {
+                            **_append_task_log(
+                                job.artifacts,
+                                "VoiceStudio Error",
+                                "error",
+                                str(audio_exc),
+                            ),
+                            "audio_status": "error",
+                            "audio_error": str(audio_exc),
+                        }
+                        job.stage = "VOICE_AUDITION"
+                        await db.commit()
+                        await publish_notification(
+                            workspace_id=workspace_id,
+                            level="error",
+                            title=f"VoiceStudio Error ({creator.handle})",
+                            message=str(audio_exc),
+                            job_id=job.id,
+                            stage="VOICE_AUDITION",
+                        )
             except Exception as exc:
                 await publish_notification(
                     workspace_id=workspace_id,
@@ -474,8 +530,31 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                 master_rel = f"jobs/{job.id}/rev_{rev.revision_number}/master_audio.wav"
                 if _concat_wavs_ffmpeg([root / hook_key, root / body_key], root / master_rel):
                     rev.master_audio_key = master_rel
-                    job.artifacts = {**(job.artifacts or {}), "master_audio_key": master_rel}
+                    job.artifacts = {
+                        **(job.artifacts or {}),
+                        "master_audio_key": master_rel,
+                        "audio_status": "ready",
+                        "audio_error": None,
+                    }
                     await db.commit()
+                else:
+                    disk_audio = _detect_existing_audio_on_disk(
+                        job.id,
+                        rev.revision_number,
+                        len(rev.hooks or []),
+                    )
+                    if disk_audio["has_any"]:
+                        art_upd = dict(job.artifacts or {})
+                        art_upd["audio_status"] = "ready"
+                        art_upd["audio_error"] = None
+                        if disk_audio["hooks_audio"] and not art_upd.get("hooks_audio"):
+                            art_upd["hooks_audio"] = disk_audio["hooks_audio"]
+                        if disk_audio["body_audio_key"] and not art_upd.get("body_audio_key"):
+                            art_upd["body_audio_key"] = disk_audio["body_audio_key"]
+                        if disk_audio["master_audio_key"] and not art_upd.get("master_audio_key"):
+                            art_upd["master_audio_key"] = disk_audio["master_audio_key"]
+                        job.artifacts = art_upd
+                        await db.commit()
 
                 job.artifacts = _append_task_log(
                     job.artifacts, "2/5 Micro-Pacing", "running", "Splitting spoken lines into 1-2s visual cuts..."
@@ -547,9 +626,15 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                         and shared_assets[idx].get("storage_key")
                     ):
                         candidate_key = str(shared_assets[idx]["storage_key"])
-                        if (root / candidate_key).is_file():
+                        candidate_path = root / candidate_key
+                        if candidate_path.is_file():
+                            ext = candidate_path.suffix or ".mp4"
+                            per_job_key = f"jobs/{job.id}/rev_{job.active_revision}/seg_{idx}{ext}"
+                            per_job_path = root / per_job_key
+                            per_job_path.parent.mkdir(parents=True, exist_ok=True)
+                            per_job_path.write_bytes(candidate_path.read_bytes())
                             asset_type = "source_media"
-                            asset_key = candidate_key
+                            asset_key = per_job_key
 
                     if not (root / asset_key).is_file():
                         downloaded = False
@@ -573,7 +658,7 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                         if not downloaded:
                             bg_palette = ["#0B1120", "#111827", "#0F172A", "#18181B"][idx % 4]
                             safe_txt = re.sub(r"[^A-Za-z0-9 .,!?-]", "", beat[:48]) or "Visual Cut"
-                            subprocess.run(
+                            proc = subprocess.run(
                                 [
                                     "ffmpeg", "-y", "-f", "lavfi", "-i",
                                     f"color=c={bg_palette}:s=1080x960:r=24:d=1.5",
@@ -583,6 +668,16 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                                 capture_output=True,
                                 text=True,
                             )
+                            if proc.returncode != 0 or not abs_asset.is_file():
+                                subprocess.run(
+                                    [
+                                        "ffmpeg", "-y", "-f", "lavfi", "-i",
+                                        f"color=c={bg_palette}:s=1080x960:r=24:d=1.5",
+                                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(abs_asset),
+                                    ],
+                                    capture_output=True,
+                                    text=True,
+                                )
 
                     seg = TimelineSegment(
                         job_id=job.id,
