@@ -137,5 +137,28 @@ Decisions asked-
 
 -----
 
+The status of all 15 items still seem to be the same to me, maybe rebuilding is required to verified. Smaller changes have been reflected but major changes are still pending. 
+
+More observations - 
 1. Free up extra space from docker.
-2. 
+2. Storyboard Visuals Error on Regen Visuals- [Errno 2] No such file or directory: 'ffmpeg' . Same with generating audio. VoiceStudio Audio: error (0 files) VoiceStudio hook 1 failed after 3 attempts
+3. Make the system prompts accessible and editable in a different dir / file where I can edit them. For every step of the LLM call - video generation, analysis, scripts, style system; each of them requires prompt engineering and fine-tuning. Make sure that they include all the parts where realtime variables or other context is inserted as well. In the next phase, we can even introduce a new section on the frontend with all system prompts and variables, where we can tweak them and see the output in real time.
+4. The individual job page video generated is showing the same "sample" dir 4 video for all jobs. Fix this. All job pages are showing the same active segment video preview.
+5. The existing audio files are still no more visible in individual job page. For every job we should have a proper dir structure that is accessible via admin terminal as well, this will allow us to see all the files generated step by step at different stages. Use semantic or ID based nomenclature. 
+6. The timeline editor is supposed to show the entire compiled video, and when a timestamp card is clicked, it automatically moves to that particular timestamp. Currently it shows just the 1-3s clip of that section. 
+7. The trend connectors and creator connectors polls should have a sort by published date field, or created date as well. 
+8. The creator analysis sections stays as "creator analysis". The creator / persona that we're creating in Studio gets renamed to Avatar. 
+9. Design style learning lab seems to be compressing the actual complete style from the internet sourced skills to a custom smaller version; that reduces the quality of generation and removes the details. We need to preserve every detail from the Github sourced skill, and use it exactly how it's documentation proposes. Create a more agentic way to handle this, deterministic way seems to be failing us in terms of quality loss. 
+10. Frontend UX Overhaul wasn't executed. Refer docs/ui_ideas. don't remove anything from current individual job page. But align it with ui_ideas. Ensure that you go through the entire page and make it more intuitive, progressive disclosed, and user friendly. Don't remove any of the layout elements, just structure it better aligned with the UX inspiration shared.
+11. Once agentic renderer is implemented, then restart the visual generation step for at least 3 jobs for which hook has been approved. 
+
+Run /swarm to trigger parallel coding and verifier agents for remaining tasks.  
+
+-----
+
+1. In observability, make all the LLM invocations traceable. All outgoing calls to an LLM should be visible there. On clicking any particular row, I should see the system prompt sent, and the output generated from that in side drawer overlay. Both wrapped in a scrollable code tag block. The invocations should also be linked to a particular job id and avatar. The table should be filterable, searchable, and sortable.  
+2. The media asset search is not being triggered at all, there are no assets sourced from unsplash/openverse. There is a strict waterfall model for primary visual generation - stock images, live screen recording, rendered output from style based renderer. And then all the media assets, timestammped transcript files, and audio generated are passed to the Agentic Hyperframes renderer to produce final compiled video.
+3. The audio is not being generated. Even for existing jobs that have hook approved and storyboard completed; the audio is not at all visible For some jobs, hook and scripts are not visible either.
+4. Creator Analysis should also run in background once URL is submitted. It should run queue in the background tasks, and trigger notifications exactly how generation mechanism works. Currently, if you refresh the page while it is processing; you don't get to see the results of analysis. Also published date shows invalid everywhere. 
+5. The style_skill Routing Trap (waterfall.py lines 253–271) - In resolve_segment_visual(), if any style_skill, motion_preset, or applied_style_id is attached to a segment, it immediately enters render_agentic_segment() and returns early—completely skipping Unsplash, Openverse, Wikimedia, and Playwright. Worse, render_agentic_segment() never passes media_asset_url from the waterfall because the waterfall hasn't run yet.
+6. 

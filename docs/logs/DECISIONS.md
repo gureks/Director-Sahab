@@ -89,3 +89,12 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
 - **Date:** 2026-12-11
 - **Phase:** Phase 4
 - **Decision:** Upgrade `agentic_renderer.py` to an LLM code-generation loop (`GEMINI_MODEL`) driven by each `StyleSkill`'s `SKILL.md` (`raw_markdown`) and approved real media assets from the visual waterfall, with a 1-retry Vision QA self-heal loop. Serve the full Timeline Editor at `/jobs/[id]/timeline` (linked from `/jobs/[id]`), matching `docs/ui_ideas/`.
+
+
+## DEC-017: Media-First Waterfall -> Semantic Skill Fallback & LLM Traceability
+- **Date:** 2026-12-13
+- **Phase:** Phase 4
+- **Decision:**
+  1. `POST /api/v1/outliers/analyze` runs in the background with DB status persistence (`status="running"` -> `"done"`/`"error"`), SSE notifications, and 3s UI auto-polling on `/outliers`.
+  2. In `waterfall.py`, always run the real media waterfall (`source_media -> Unsplash -> Openverse -> Wikimedia/Archive -> Playwright amber-highlight`) + Vision QA first, and pass the resolved `media_asset_path` into `render_agentic_segment()` (copied as `./asset.png` or `./asset.mp4` into the HyperFrames/Remotion build dir). If no media asset is found/passes QA, fall back semantically to one of the available `StyleSkill`s matching the dialogue (instead of plain text or blank boxes).
+  3. Store `prompt_text`, `output_text` (up to 50,000 chars), and `creator_id` on `token_usage_logs` for full `/ledger` observability.

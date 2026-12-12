@@ -268,3 +268,21 @@
   - `web/`: 3-column `JobDetailClient.tsx` aligned with `docs/ui_ideas/individual job page.png`, `TimelineEditor.tsx` full compiled video playback & click-to-seek, `Avatar Studio` vs `Creator Analysis` naming, and date sorting (`21 passed`, `next build` 12/12 pages).
   - Regenerated unique `compiled_preview.mp4`s under `data/assets/jobs/<job_id>/rev_1/` for 3 hook-approved jobs (`df6cc93c...`, `3a87696f...`, `c9679fc5...`).
 - **Decisions Triggered:** Host-mounted `./data/assets` & `./prompts` volumes; full GitHub `claude-animate-skills` preservation in `skills_repo/`.
+
+
+## P-014
+- **Date/Time (IST):** 2026-12-13 02:50 IST
+- **Phase / Type:** Phase 4 Visual Pipeline Root-Cause Fix, LLM Observability Traceability, & Background Creator Analysis
+- **Prompt:**
+> 1. Fix Pipeline Order in `waterfall.py`: Do NOT return early before media sourcing when a `StyleSkill` is active; run real media waterfall first + Vision QA, pass `media_asset_path` into `render_agentic_segment`.
+> 2. Copy Media into HyperFrames Build Dir & Verify CLI (`agentic_renderer.py`): copy `media_asset_path` to `./asset.png`/`./asset.mp4`, verify `hyperframes` & `remotion` & `GEMINI_API_KEY` in `worker`, replace silent `_render_pillow_ffmpeg_fallback` with explicit error logging + dark-grid Ken Burns `zoompan` fallback on `./asset.png`.
+> 3. Update `prompts/agentic_video_renderer.md` and `prompts/style_extractor.md` for floating rounded media cards (`border-radius: 18px`), dark tech grids, yellow highlight sweeps, and 2-4 word stat callouts.
+> 4. Single-Job Test Verification: re-run visual storyboard stage on latest test job and extract 3 frames (1s, 3s, 5s).
+> + Observability LLM prompt/output side drawer linked to job_id & avatar; strict media waterfall -> HyperFrames agentic render; fix missing audio/hooks/scripts visibility; background Creator Analysis + fix invalid published_at date.
+
+- **Outputs:**
+  - `worker/visuals/`: Fixed `waterfall.py` (`resolve_segment_visual` runs real media waterfall + Vision QA FIRST before `render_agentic_segment`, with semantic skill fallback), updated `agentic_renderer.py` (copies `media_asset_path` to `./asset.png` & `public/asset.png`, uses `DEFAULT_LLM_MODEL`, explicit CLI error logging, Ken Burns `zoompan` media fallback, `str(build_dir)` for HyperFrames & `--public-dir` for Remotion), added parallel `render_storyboard_visuals_task` (`pipeline_task.py`) with 30fps normalization (`21 passed`).
+  - `api/`: `0005_llm_trace_outlier_status` migration (`token_usage_logs.creator_id`, `prompt_text`, `output_text`; `outlier_analyses.status`, `error_message`), `llm_client.py` + `ledger.py` searchable/filterable/sortable traceability, `outliers.py` background analysis + `YYYYMMDD` -> `YYYY-MM-DD` date normalization, `auto_pipeline.py` ARQ dispatch to `worker` (`22 passed`).
+  - `web/`: `LedgerClient.tsx` searchable/filterable/sortable LLM traceability table + scrollable `<pre><code>` Side Drawer; `OutliersClient.tsx` background `background: true` + 3s auto-polling + safe date formatting (`21 passed`, `next build` 12/12 pages).
+  - Single-job verification on `df6cc93c-1a33-414e-aed9-d7598072cb61`: migrated `.wav` files from `scratch_tmp`, ran 21-segment worker storyboard render (`playwright_live`, `stock_openverse`, `compiled_preview.mp4` 31.50s @ 30fps), and inspected 1s/3s/5s extracted frames.
+- **Decisions Triggered:** `DEC-017` (Media-first waterfall -> semantic skill fallback, background Creator Analysis polling, 50k char LLM traceability).
