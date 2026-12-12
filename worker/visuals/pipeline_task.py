@@ -8,10 +8,74 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from research.harvester import harvest_source_assets, is_software_or_repo_url
 from visuals.waterfall import apply_micropacing, resolve_segment_visual
 
 
-def _compile_preview(segment_paths: list[Path], master_audio: Path | None, out_mp4: Path) -> bool:
+def probe_audio_duration_ms(audio_path: Path | None) -> int | None:
+    """Return exact audio duration in milliseconds using ffprobe, or None if unavailable."""
+    if audio_path is None or not audio_path.is_file():
+        return None
+    proc = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(audio_path),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        secs = float((proc.stdout or "").strip())
+        return max(100, round(secs * 1000))
+    except (TypeError, ValueError):
+        return None
+
+
+def clamp_segments_to_duration(
+    segments: list[dict[str, Any]],
+    target_duration_ms: int,
+) -> list[dict[str, Any]]:
+    """Scale/clamp segment [start_ms, end_ms] windows so total duration equals target_duration_ms."""
+    if not segments or target_duration_ms <= 0:
+        return list(segments)
+
+    total_raw = sum(max(100, int(s.get("end_ms", 0)) - int(s.get("start_ms", 0))) for s in segments)
+    if total_raw <= 0:
+        total_raw = len(segments) * 1500
+
+    scale = target_duration_ms / float(total_raw)
+    adjusted: list[dict[str, Any]] = []
+    cursor = 0
+    for idx, seg in enumerate(segments):
+        orig_dur = max(100, int(seg.get("end_ms", 0)) - int(seg.get("start_ms", 0)))
+        if idx == len(segments) - 1:
+            new_end = target_duration_ms
+        else:
+            new_dur = max(300, round(orig_dur * scale))
+            remaining_min = (len(segments) - 1 - idx) * 300
+            new_end = min(cursor + new_dur, max(cursor + 300, target_duration_ms - remaining_min))
+        copy = dict(seg)
+        copy["start_ms"] = cursor
+        copy["end_ms"] = max(cursor + 100, new_end)
+        adjusted.append(copy)
+        cursor = copy["end_ms"]
+    return adjusted
+
+
+def _compile_preview(
+    segment_paths: list[Path],
+    master_audio: Path | None,
+    out_mp4: Path,
+    target_duration_ms: int | None = None,
+) -> bool:
     existing = [p for p in segment_paths if p.is_file() and p.stat().st_size > 0]
     if not existing:
         return False
@@ -41,6 +105,8 @@ def _compile_preview(segment_paths: list[Path], master_audio: Path | None, out_m
         cmd.extend(["-i", str(master_audio), "-r", "30", "-vsync", "cfr", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"])
     else:
         cmd.extend(["-r", "30", "-vsync", "cfr", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an"])
+    if target_duration_ms is not None and target_duration_ms > 0:
+        cmd.extend(["-t", f"{target_duration_ms / 1000.0:.3f}"])
     cmd.extend(["-movflags", "+faststart", str(out_mp4)])
     proc = subprocess.run(cmd, capture_output=True, text=True)
     return proc.returncode == 0 and out_mp4.is_file()
@@ -50,13 +116,52 @@ async def render_storyboard_visuals_task(
     ctx: dict[str, Any],
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Run micro-pacing -> real media waterfall + Vision QA -> agentic HyperFrames/Remotion -> compiled MP4."""
+    """Run micro-pacing -> 3-stage source harvest + waterfall + Vision QA -> agentic render -> clamped MP4."""
     _ = ctx
     out_dir = Path(payload["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    master_audio = Path(payload["master_audio_path"]) if payload.get("master_audio_path") else None
+    approved_audio_ms = probe_audio_duration_ms(master_audio)
+    target_duration_ms = (approved_audio_ms + 300) if approved_audio_ms else None
+
     raw_segments = list(payload.get("segments") or [])
-    paced = apply_micropacing(raw_segments)
+    if target_duration_ms is not None and raw_segments:
+        raw_segments = clamp_segments_to_duration(raw_segments, target_duration_ms)
+
+    source_url = str(
+        payload.get("source_url")
+        or (raw_segments[0].get("source_url") if raw_segments else "")
+        or ""
+    ).strip()
+    harvested_assets: list[Any] = []
+    is_repo_source = is_software_or_repo_url(source_url)
+    if source_url:
+        try:
+            harvest_res = await harvest_source_assets(source_url, out_dir / "harvested")
+            harvested_assets = list(harvest_res.assets)
+            is_repo_source = harvest_res.is_software_repo
+        except Exception:
+            harvested_assets = []
+
+    beat_blueprint = list(payload.get("beat_blueprint") or [])
+    enriched_segments: list[dict[str, Any]] = []
+    for idx, seg in enumerate(raw_segments):
+        copy = dict(seg)
+        copy["skip_stock_photos"] = bool(copy.get("skip_stock_photos")) or is_repo_source
+        if not copy.get("source_media_path") and harvested_assets:
+            asset = harvested_assets[idx % len(harvested_assets)]
+            copy["source_media_path"] = asset.path
+            if asset.heading and not copy.get("visual_query"):
+                copy["visual_query"] = f"{asset.heading} {copy.get('spoken_text', '')}".strip()
+        if beat_blueprint:
+            beat = beat_blueprint[idx % len(beat_blueprint)]
+            if isinstance(beat, dict):
+                copy["beat_visual_type"] = beat.get("visual_type")
+                copy["beat_hook_mechanic"] = beat.get("hook_mechanic")
+        enriched_segments.append(copy)
+
+    paced = apply_micropacing(enriched_segments)
 
     sem = asyncio.Semaphore(4)
 
@@ -103,10 +208,11 @@ async def render_storyboard_visuals_task(
     segment_paths = [Path(item["output_path"]) for item in resolved_segments]
 
     compiled_path = Path(payload.get("compiled_preview_path") or (out_dir / "compiled_preview.mp4"))
-    master_audio = Path(payload["master_audio_path"]) if payload.get("master_audio_path") else None
-    compiled_ok = _compile_preview(segment_paths, master_audio, compiled_path)
+    compiled_ok = _compile_preview(segment_paths, master_audio, compiled_path, target_duration_ms=target_duration_ms)
 
     return {
         "segments": resolved_segments,
         "compiled_preview_path": str(compiled_path) if compiled_ok else None,
+        "approved_audio_duration_ms": approved_audio_ms,
+        "target_duration_ms": target_duration_ms,
     }

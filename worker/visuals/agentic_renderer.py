@@ -198,14 +198,14 @@ def build_hyperframes_html(
       line-height: 1.15;
       color: {palette["text"]};
       text-shadow: 0 4px 18px rgba(0,0,0,0.85);
-      animation: popIn {duration_s:.2f}s ease-out forwards;
+      animation: popIn {min(0.45, max(0.2, duration_s * 0.45)):.2f}s ease-out 0s forwards;
     }}
     .accent-orb {{
       width: 240px;
       height: 240px;
       border-radius: 9999px;
       background: radial-gradient(circle, {palette["accent"]} 0%, transparent 70%);
-      animation: pulseMove {duration_s:.2f}s ease-in-out infinite alternate;
+      animation: pulseMove {min(0.9, max(0.3, duration_s * 0.85)):.2f}s ease-in-out 0s infinite alternate;
     }}
     @keyframes popIn {{
       from {{ opacity: 0; transform: scale(0.92); }}
@@ -242,7 +242,8 @@ import {{ AbsoluteFill, Composition, interpolate, registerRoot, useCurrentFrame 
 
 export const AgenticScene: React.FC = () => {{
   const frame = useCurrentFrame();
-  const progress = interpolate(frame, [0, {frames}], [0, 1], {{ extrapolateRight: "clamp" }});
+  const animEndFrame = Math.max(1, Math.round({frames} * 0.85));
+  const progress = interpolate(frame, [0, animEndFrame], [0, 1], {{ extrapolateRight: "clamp" }});
   const scale = 0.92 + progress * 0.08;
 
   return (

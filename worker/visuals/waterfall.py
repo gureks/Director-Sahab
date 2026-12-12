@@ -27,6 +27,7 @@ from visuals.agentic_renderer import (
     extract_preset_name,
     render_agentic_segment,
 )
+from research.harvester import is_software_or_repo_url
 from visuals.segment_processor import process_uploaded_segment
 from visuals.vision_qa import SubprocessRunner, VisionQAResult, default_subprocess_runner, run_vision_qa
 
@@ -335,6 +336,7 @@ async def resolve_segment_visual(
 
     has_skill = _has_style_skill_preset(segment)
     active_skill = segment.get("style_skill") or segment.get("motion_preset")
+    skip_stock_photos = bool(segment.get("skip_stock_photos")) or is_software_or_repo_url(target_url)
 
     attempted: list[str] = []
     rejected: dict[str, str] = {}
@@ -356,7 +358,10 @@ async def resolve_segment_visual(
         resolved_source = "source_media"
         resolved_asset_type = "source_media"
 
-    if resolved_media_path is None:
+    if resolved_media_path is None and skip_stock_photos:
+        rejected["stock_photos"] = "suppressed_for_software_repo"
+
+    if resolved_media_path is None and not skip_stock_photos:
         async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
             # Strict Waterfall: 1. Unsplash -> 2. Openverse -> 3. Wikimedia/Archive -> 4. Playwright
             tiers: list[tuple[str, str, Callable[[], Awaitable[bytes | Path | None]]]] = [

@@ -111,6 +111,7 @@ def build_split_screen_ffmpeg_command(
     ass_path: Path | str | None = None,
     drawtext_caption: str | None = None,
     master_audio_path: Path | str | None = None,
+    target_duration_ms: int | None = None,
     ffmpeg_bin: str = "ffmpeg",
 ) -> list[str]:
     """Build the FFmpeg command for 1080x1920 split-screen compositing, center-seam captions, anti-hash dither, and metadata stripping."""
@@ -179,6 +180,7 @@ def build_split_screen_ffmpeg_command(
             "-map_metadata",
             "-1",
             "-shortest",
+            *(["-t", f"{target_duration_ms / 1000.0:.3f}"] if target_duration_ms and target_duration_ms > 0 else []),
             str(output_path),
         ]
     )
@@ -194,6 +196,7 @@ def composite_split_screen(
     ass_path: Path | str | None = None,
     drawtext_caption: str | None = None,
     master_audio_path: Path | str | None = None,
+    target_duration_ms: int | None = None,
     ffmpeg_bin: str = "ffmpeg",
     runner: Callable[..., Any] | None = None,
 ) -> Path:
@@ -213,6 +216,7 @@ def composite_split_screen(
         ass_path=resolved_ass,
         drawtext_caption=drawtext_caption,
         master_audio_path=master_audio_path,
+        target_duration_ms=target_duration_ms,
         ffmpeg_bin=ffmpeg_bin,
     )
 
