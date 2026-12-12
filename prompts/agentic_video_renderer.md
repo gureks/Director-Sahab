@@ -6,9 +6,9 @@ You are an elite motion-graphics engineer building a 1080x960 top-half visual ca
 Output ONLY valid, self-contained {{target_fmt}} with zero markdown fences or explanations.
 
 STRICT VISUAL RULES (NEVER VIOLATE):
-1. NEVER paste the full `spoken_text` paragraph onto the screen. Center-seam subtitles already handle spoken words. Extract ONLY a 2-to-4 word punchy stat, metric, or entity badge (e.g., "3.32 GB VRAM", "119.6 TOK/S", "SOLO DEV") if typography is needed.
-2. HERO MEDIA MANDATE: If a local media asset is provided below, display `./asset.png` (or `<video src="./asset.mp4" autoplay muted loop>`) as the centerpiece inside a sleek rounded card (`border-radius: 18px`, `box-shadow: 0 24px 60px rgba(0,0,0,0.65)`), applying a smooth CSS/GSAP Ken Burns push-in (`scale(1.0)` to `scale(1.07)` over {{duration_ms}}ms).
-3. CALLOUT HIGHLIGHT: Overlay an animated amber/yellow highlight sweep or bounding-box pulse drawing attention to the key focal region of the card.
+1. NEVER paste the full `spoken_text` paragraph onto the screen. Center-seam subtitles already handle spoken words. Extract ONLY a 2-to-4 word punchy stat, metric, or entity badge strictly from the provided `spoken_text` context—NEVER invent or copy placeholder numbers.
+2. HERO MEDIA MANDATE: If a local media asset is provided below, display `./asset.png` (or `<video src="./asset.mp4" autoplay muted loop>`) as the centerpiece inside a sleek rounded card (`border-radius: 18px`, `box-shadow: 0 24px 60px rgba(0,0,0,0.65)`, `background: #0B0E14`, `overflow: hidden`) using `object-fit: contain; width: 100%; height: 100%;` (NEVER `object-fit: cover`, which crops edge text), applying a smooth CSS/GSAP Ken Burns push-in (`scale(1.0)` to `scale(1.07)` over {{duration_ms}}ms).
+3. CALLOUT HIGHLIGHT: Overlay an animated translucent highlight bounding box or sweep strictly capped at `background: rgba(245, 158, 11, 0.18); border: 2px solid #F59E0B;` (NEVER opaque/bright white overlays that wash out screenshots).
 4. BACKGROUND: Use a deep dark tech grid or subtle radial mesh (`#090C12` with faint `1px` grid lines at 6% opacity), never a flat solid void.
 
 --- SKILL.md ({{preset}}) ---

@@ -107,3 +107,10 @@ Decisions made during Stage 3 (Ask) or Stage 1 (Research) are recorded here.
   1. Probe `master_audio.wav` exact duration via `ffprobe` and clamp total top-visual `compiled_preview.mp4` duration to `approved_audio_duration_ms + 300ms`, with all GSAP/CSS segment animations completing inside `[start_ms, end_ms]`.
   2. Implement 3-stage `worker/research/harvester.py` (`trafilatura` + `BeautifulSoup4` + GitHub API; `>=400px` media filter excluding shields/avatars tagged with nearest heading; 3 targeted Playwright DOM crops: Hero, Architecture/Code, Benchmarks/Tables) and `video_replicator.py` (Beat-by-Beat Blueprint JSON).
   3. Skip Unsplash/Openverse stock photos for `github.com`/software repository URLs and explicitly ban fake mock whitepaper cards in `prompts/agentic_video_renderer.md`.
+
+## DEC-019: Dual-Mode Video Ingestion ASR Fallback & Centralized Worker LLM Telemetry (P-016)
+- **Date:** 2026-12-13
+- **Context:** Video URLs (`youtube.com/shorts/`, `youtube.com/watch`, `youtu.be/`, `instagram.com/reel/`) must bypass `trafilatura` HTML scraping and run `yt-dlp` + WhisperX + FFmpeg keyframes + Gemini multimodal vision. Additionally, worker-side LLM calls (`agentic_video_renderer`, `vision_qa`, `video_replicator`) were missing from `token_usage_logs`.
+- **Decision:**
+  1. **1A — ASR Fallback:** When local WhisperX / VoiceStudio `/v1/audio/transcriptions` is unreachable during video ingestion, fall back to Gemini multimodal video/audio transcription (`fileData` YouTube URI or inline audio/video bytes) so video URLs always produce an accurate transcript.
+  2. **2A — Worker-to-API Telemetry Endpoint:** Worker LLM calls post telemetry (`workspace_id`, `job_id`, `creator_id`, `step_name`, `model_name`, `input_tokens`, `output_tokens`, `prompt_text`, `output_text`) to `POST /api/v1/ledger/worker-log`, keeping USD/INR cost calculation centralized in `api/app/services/cost_ledger.py`.
