@@ -24,6 +24,7 @@ async def invoke_stateless_llm(
     prompt: str,
     response_schema: dict[str, Any] | None = None,
     use_google_search: bool = False,
+    extra_parts: list[dict[str, Any]] | None = None,
     job_id: uuid.UUID | None = None,
     creator_id: uuid.UUID | None = None,
     model_name: str | None = None,
@@ -39,8 +40,13 @@ async def invoke_stateless_llm(
         generation_config["responseMimeType"] = "application/json"
         generation_config["responseSchema"] = response_schema
 
+    request_parts: list[dict[str, Any]] = []
+    if extra_parts:
+        request_parts.extend(extra_parts)
+    request_parts.append({"text": prompt})
+
     payload: dict[str, Any] = {
-        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "contents": [{"role": "user", "parts": request_parts}],
         "generationConfig": generation_config,
     }
     if use_google_search:

@@ -26,10 +26,56 @@ SCRIPT_SCHEMA = {
                 "required": ["display_text", "hook_framework", "attention_score"],
             },
         },
-        "body": {"type": "string"},
+        "body_script": {"type": "string"},
+        "closing_cta": {"type": "string"},
+        "cta_keyword": {"type": "string"},
     },
-    "required": ["hooks", "body"],
+    "required": ["hooks", "body_script"],
 }
+
+PLACEHOLDER_GUARD_MARKERS = (
+    "no specific factual claim",
+    "no verifiable factual claim",
+    "no factual claim",
+)
+
+
+def resolve_platform_cta_rule(creator: Creator) -> str:
+    """Resolve platform CTA rule from creator.platform_cta_configs stored in Postgres."""
+    cfg = creator.platform_cta_configs or {}
+    if not isinstance(cfg, dict) or not cfg:
+        return "End with a concise 1-sentence CTA inviting viewers to comment a relevant keyword or follow for more breakdowns."
+    parts: list[str] = []
+    for platform, val in cfg.items():
+        if isinstance(val, dict):
+            rule = val.get("cta_rule") or val.get("rule") or val.get("cta") or val.get("template")
+            kw = val.get("keyword") or val.get("cta_keyword")
+            if rule:
+                parts.append(f"{platform}: {rule}" + (f" (keyword: {kw})" if kw else ""))
+            else:
+                parts.append(f"{platform}: {val}")
+        elif val:
+            parts.append(f"{platform}: {val}")
+    return " | ".join(parts) if parts else "End with a concise 1-sentence closing CTA."
+
+
+def validate_seed_facts_for_scriptwriting(seed: TopicSeed) -> None:
+    """Hard guard: fail fast if extracted transcript/facts are empty or placeholder text."""
+    ef = seed.extracted_facts if isinstance(seed.extracted_facts, dict) else {}
+    facts = ef.get("facts") or []
+    transcript = str(ef.get("transcript") or ef.get("reference_transcript") or "").strip()
+    raw_excerpt = str(ef.get("raw_excerpt") or "").strip()
+    joined_facts = " ".join(str(f or "") for f in facts).strip()
+    joined_lower = joined_facts.lower()
+
+    if any(m in joined_lower for m in PLACEHOLDER_GUARD_MARKERS) and not transcript:
+        raise ValueError(
+            "Ingestion error: extracted facts contain placeholder text ('No specific factual claim') and no transcript was captured."
+        )
+    if not joined_facts and not transcript and not raw_excerpt:
+        raise ValueError(
+            "Ingestion error: extracted transcript and facts are empty. Re-ingest a valid source before generating a script."
+        )
 
 DEFAULT_FRAMEWORKS = ["Contrarian Benchmark", "Curiosity Gap", "48h Urgency Delta"]
 
@@ -126,6 +172,9 @@ async def generate_script_revision(
         else ""
     )
 
+    validate_seed_facts_for_scriptwriting(seed)
+    platform_cta_rule = resolve_platform_cta_rule(creator)
+
     if not settings.GEMINI_API_KEY:
         raw_hooks = [
             {
@@ -171,9 +220,10 @@ async def generate_script_revision(
             f"Topic: {seed.title}\n"
             f"Facts: {seed.extracted_facts.get('facts', [])}\n"
             f"48h Delta-Proof: {seed.delta_proof.get('delta_48h_metric', '')}\n"
+            f"Platform CTA Rule: {platform_cta_rule}\n"
             f"{selected_hook_context}\n{feedback_context}{blueprint_block}{ref_transcript_block}\n\n"
             "Write 3 distinct punchy 3-second opening hooks (each with display_text, hook_framework, and attention_score 0-100) "
-            "and a concise 35-second spoken body script."
+            "and a concise 35-second spoken body script ending with the platform CTA."
         )
         prompt = load_prompt(
             "scriptwriter",
@@ -185,6 +235,7 @@ async def generate_script_revision(
             topic_title=seed.title,
             extracted_facts=seed.extracted_facts.get("facts", []),
             delta_48h_metric=seed.delta_proof.get("delta_48h_metric", ""),
+            platform_cta_rule=platform_cta_rule,
             selected_hook_context=selected_hook_context,
             feedback_context=feedback_context,
             beat_blueprint=beat_blueprint or [],
@@ -194,6 +245,7 @@ async def generate_script_revision(
             db=db,
             workspace_id=workspace_id,
             job_id=job.id,
+            creator_id=creator.id,
             step_name="generate_persona_script",
             prompt=prompt,
             response_schema=SCRIPT_SCHEMA,
@@ -209,7 +261,7 @@ async def generate_script_revision(
                     "attention_score": 80,
                 }
             )
-        raw_body = str(out.get("body") or seed.title)
+        raw_body = str(out.get("body_script") or out.get("body") or seed.title)
 
     phonetic_dict = creator.phonetic_dictionary or {}
     hooks_payload = []

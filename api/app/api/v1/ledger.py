@@ -1,15 +1,17 @@
 import uuid
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.db import get_db
 from app.core.security import AuthContext, get_auth_context
-from app.models.tables import Creator, TokenUsageLog
+from app.models.tables import Creator, ProductionJob, TokenUsageLog
 from app.schemas.ledger import LedgerSummaryOut, TokenUsageLogOut
-from app.services.cost_ledger import get_usd_to_inr_rate
+from app.services.cost_ledger import calculate_llm_cost_usd, get_usd_to_inr_rate, usd_to_inr
 
 router = APIRouter(prefix="/ledger", tags=["ledger"])
 
@@ -116,3 +118,52 @@ async def list_ledger_logs(
         )
         for log, handle in rows
     ]
+
+
+class WorkerLLMLogIn(BaseModel):
+    workspace_id: uuid.UUID
+    job_id: uuid.UUID | None = None
+    creator_id: uuid.UUID | None = None
+    step_name: str
+    model_name: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    prompt_text: str | None = None
+    output_text: str | None = None
+
+
+@router.post("/worker-log", status_code=status.HTTP_201_CREATED)
+async def ingest_worker_llm_log(
+    payload: WorkerLLMLogIn,
+    x_worker_secret: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Internal worker-to-API telemetry sink so worker LLM calls appear in Observability."""
+    if not x_worker_secret or x_worker_secret != settings.JWT_SECRET:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid worker secret")
+
+    resolved_creator_id = payload.creator_id
+    if resolved_creator_id is None and payload.job_id is not None:
+        resolved_creator_id = (
+            await db.execute(select(ProductionJob.creator_id).where(ProductionJob.id == payload.job_id))
+        ).scalar_one_or_none()
+
+    fx_rate = await get_usd_to_inr_rate()
+    cost_usd = calculate_llm_cost_usd(payload.model_name, payload.input_tokens, payload.output_tokens)
+    cost_inr = usd_to_inr(cost_usd, fx_rate)
+
+    entry = TokenUsageLog(
+        workspace_id=payload.workspace_id,
+        job_id=payload.job_id,
+        creator_id=resolved_creator_id,
+        step_name=payload.step_name,
+        model_name=payload.model_name,
+        input_tokens=payload.input_tokens,
+        output_tokens=payload.output_tokens,
+        cost_inr=cost_inr,
+        prompt_text=(payload.prompt_text or "")[:50000] or None,
+        output_text=(payload.output_text or "")[:50000] or None,
+    )
+    db.add(entry)
+    await db.commit()
+    return {"status": "logged", "id": str(entry.id)}

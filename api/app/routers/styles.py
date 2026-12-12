@@ -14,6 +14,7 @@ from app.core.security import AuthContext, get_auth_context
 from app.models.tables import ProductionJob, StyleSkill
 from app.services.llm_client import invoke_stateless_llm
 from app.services.prompt_loader import load_prompt
+from app.services.style_extractor import extract_multimodal_style_from_video
 
 router = APIRouter(prefix="/styles", tags=["styles"])
 
@@ -258,79 +259,21 @@ async def extract_style_from_video(
     auth: AuthContext = Depends(get_auth_context),
     db: AsyncSession = Depends(get_db),
 ) -> StyleSkill:
-    """Reverse-engineer a reusable StyleSkill profile from a reference video URL."""
-    inferred_name = payload.name or f"Extracted Style ({payload.video_url[:36]})"
-    spec: dict[str, Any] = {
-        "renderer": "remotion",
-        "motion_preset": "kinetic_cut_1_5s",
-        "pacing_target_ms": 1500,
-        "palette": {"bg": "#09090B", "accent": "#F59E0B", "text": "#FFFFFF"},
-        "typography": {"font_family": "Inter, sans-serif", "weight": 800},
-        "source_video_url": payload.video_url,
-    }
-
-    if settings.GEMINI_API_KEY:
-        schema = {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string"},
-                "renderer": {"type": "string"},
-                "motion_preset": {"type": "string"},
-                "bg_hex": {"type": "string"},
-                "accent_hex": {"type": "string"},
-                "font_family": {"type": "string"},
-                "description": {"type": "string"},
-            },
-            "required": ["name", "renderer", "motion_preset"],
-        }
-        fallback_prompt = (
-            f"Analyze the visual editing style, color palette, typography, and motion pacing "
-            f"typical of this reference video URL: {payload.video_url}. "
-            f"Return a concise StyleSkill specification."
-        )
-        prompt = load_prompt(
-            "style_extractor",
-            fallback=fallback_prompt,
-            video_url=payload.video_url,
-        )
-        res = await invoke_stateless_llm(
-            db=db,
-            workspace_id=auth.workspace_id,
-            job_id=None,
-            step_name="extract_video_style",
-            prompt=prompt,
-            response_schema=schema,
-        )
-        out = res.get("output") or {}
-        if isinstance(out, dict):
-            inferred_name = payload.name or str(out.get("name") or inferred_name)
-            spec.update(
-                {
-                    "renderer": str(out.get("renderer") or "remotion"),
-                    "motion_preset": str(out.get("motion_preset") or "kinetic_cut_1_5s"),
-                    "description": str(out.get("description") or ""),
-                    "palette": {
-                        "bg": str(out.get("bg_hex") or "#09090B"),
-                        "accent": str(out.get("accent_hex") or "#F59E0B"),
-                        "text": "#FFFFFF",
-                    },
-                    "typography": {"font_family": str(out.get("font_family") or "Inter, sans-serif")},
-                }
-            )
+    """Reverse-engineer a reusable StyleSkill profile from a reference video URL using multimodal Gemini Vision."""
+    extracted = await extract_multimodal_style_from_video(
+        db=db,
+        workspace_id=auth.workspace_id,
+        video_url=payload.video_url,
+        requested_name=payload.name,
+    )
 
     skill = StyleSkill(
         workspace_id=auth.workspace_id,
-        name=inferred_name,
+        name=extracted["name"],
         origin_type="extracted_video",
         source_url=payload.video_url,
-        raw_markdown=(
-            f"# {inferred_name}\n"
-            f"- **Source Video:** {payload.video_url}\n"
-            f"- **Renderer:** {spec.get('renderer')}\n"
-            f"- **Motion Preset:** {spec.get('motion_preset')}\n"
-            f"- **Mechanism:** {spec.get('description', 'Reverse-engineered visual pacing and palette.')}\n"
-        ),
-        style_spec=spec,
+        raw_markdown=extracted["raw_markdown"],
+        style_spec=extracted["style_spec"],
     )
     db.add(skill)
     await db.commit()

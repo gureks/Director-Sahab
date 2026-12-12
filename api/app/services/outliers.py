@@ -1,12 +1,15 @@
 import asyncio
 import os
 import statistics
+import uuid
 from typing import Any
 from urllib.parse import urlparse
 
+from sqlalchemy.ext.asyncio import AsyncSession
 from yt_dlp import YoutubeDL
 
 from app.core.config import settings
+from app.services.llm_client import invoke_stateless_llm
 from app.services.prompt_loader import load_prompt
 
 
@@ -114,6 +117,8 @@ def _normalize_published_date(raw: Any) -> str | None:
 async def analyze_creator_outliers(
     profile_url: str,
     sample_size: int = 20,
+    db: AsyncSession | None = None,
+    workspace_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     """Fetch last N Shorts via yt-dlp, compute median views, and classify >=3x outliers."""
     fetched = await asyncio.to_thread(_fetch_channel_entries_sync, profile_url, sample_size)
@@ -159,7 +164,7 @@ async def analyze_creator_outliers(
 
         hook_formula = f"Short Hook Pattern: '{title[:70]}'"
         if is_outlier:
-            _ = load_prompt(
+            outlier_prompt = load_prompt(
                 "outlier_analysis",
                 fallback=(
                     f"Analyze why this YouTube Short outperformed {handle}'s median views: "
@@ -175,6 +180,19 @@ async def analyze_creator_outliers(
                 f"Views: {views:,} ({multiplier}x median, {duration_sec}s). "
                 "Outlier Short ready for Delta-Proof remix."
             )
+            if db is not None and workspace_id is not None and settings.GEMINI_API_KEY and shortlisted <= 3:
+                try:
+                    llm_res = await invoke_stateless_llm(
+                        db=db,
+                        workspace_id=workspace_id,
+                        step_name="outlier_analysis",
+                        prompt=outlier_prompt,
+                    )
+                    llm_out = str(llm_res.get("output") or "").strip()
+                    if llm_out:
+                        summary = llm_out[:500]
+                except Exception:
+                    pass
         else:
             summary = (
                 f"Views: {views:,} ({multiplier}x median, {duration_sec}s). "

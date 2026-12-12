@@ -10,6 +10,22 @@ from app.core.config import settings
 from app.models.tables import Creator, ProductionJob, TopicSeed
 from app.services.llm_client import invoke_stateless_llm
 from app.services.prompt_loader import load_prompt
+from app.services.video_ingestion import VideoIngestionPackage, ingest_video_url, is_video_platform_url
+
+PLACEHOLDER_FACT_MARKERS = (
+    "no specific factual claim",
+    "no verifiable factual claim",
+    "no factual claim",
+    "cannot access video",
+    "unable to access",
+)
+
+
+def _has_placeholder_facts(facts: list[str]) -> bool:
+    joined = " ".join(str(f or "") for f in facts).strip().lower()
+    if not joined:
+        return True
+    return any(marker in joined for marker in PLACEHOLDER_FACT_MARKERS)
 
 DELTA_PROOF_SCHEMA = {
     "type": "object",
@@ -25,7 +41,9 @@ DELTA_PROOF_SCHEMA = {
 
 
 async def extract_source_text(url: str | None, raw_text: str | None) -> str:
-    """Extract clean article/page text from URL using trafilatura, falling back to raw_text."""
+    """Extract clean article/page text from non-video URLs using trafilatura; NEVER scrape video URLs with trafilatura."""
+    if url and is_video_platform_url(url):
+        return (raw_text or "").strip()[:6000]
     if url:
         try:
             async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
@@ -119,7 +137,22 @@ async def ingest_topic_seed_and_fanout(
     if not creators:
         raise ValueError("No valid creators found for workspace")
 
-    source_text = await extract_source_text(url, raw_text)
+    video_pkg: VideoIngestionPackage | None = None
+    if url and is_video_platform_url(url):
+        video_pkg = await ingest_video_url(url=url, db=db, workspace_id=workspace_id)
+        if not video_pkg.transcript and not (raw_text and raw_text.strip()):
+            raise ValueError(
+                f"Video ingestion failed for {url}: could not extract spoken transcript via yt-dlp/WhisperX or Gemini multimodal."
+            )
+        source_text = (
+            f"Video Title: {video_pkg.title or title or 'Untitled'}\n"
+            f"Transcript:\n{video_pkg.transcript or (raw_text or '')}\n"
+            f"Description:\n{video_pkg.description[:800]}"
+        ).strip()[:6000]
+        title = title or video_pkg.title or None
+    else:
+        source_text = await extract_source_text(url, raw_text)
+
     delta = await run_delta_proof_fact_check(
         db=db,
         workspace_id=workspace_id,
@@ -128,13 +161,37 @@ async def ingest_topic_seed_and_fanout(
         source_text=source_text,
     )
 
+    key_facts = list(delta.get("key_facts") or [])
+    if video_pkg is not None and _has_placeholder_facts(key_facts) and not video_pkg.transcript:
+        raise ValueError(
+            f"Video ingestion validation failed for {url}: extracted facts are empty or placeholder ('No specific factual claim')."
+        )
+    if _has_placeholder_facts(key_facts) and video_pkg is not None and video_pkg.transcript:
+        key_facts = [video_pkg.transcript[:400]]
+
     resolved_title = title or delta.get("title") or (url or "Untitled Topic")
+    extracted_facts_payload: dict[str, Any] = {
+        "facts": key_facts,
+        "raw_excerpt": source_text[:1500],
+    }
+    if video_pkg is not None:
+        extracted_facts_payload.update(
+            {
+                "transcript": video_pkg.transcript,
+                "reference_transcript": video_pkg.transcript,
+                "beat_blueprint": video_pkg.beat_blueprint,
+                "wpm": video_pkg.wpm,
+                "avg_sentence_words": video_pkg.avg_sentence_words,
+                "keyframes": [str(p) for p in video_pkg.keyframes],
+            }
+        )
+
     seed = TopicSeed(
         workspace_id=workspace_id,
         source_type=source_type,
         source_url=url,
         title=resolved_title,
-        extracted_facts={"facts": delta.get("key_facts", []), "raw_excerpt": source_text[:1000]},
+        extracted_facts=extracted_facts_payload,
         delta_proof={
             "delta_48h_metric": delta.get("delta_48h_metric", ""),
             "fact_check_verdict": delta.get("fact_check_verdict", "verified"),

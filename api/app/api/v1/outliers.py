@@ -96,7 +96,12 @@ async def _analyze_initial_background(analysis_id: uuid.UUID, workspace_id: uuid
                 title="Creator Analysis Started",
                 message=f"Analyzing last {record.sample_size} Shorts for {record.creator_handle}...",
             )
-            fresh = await analyze_creator_outliers(record.creator_profile_url, record.sample_size)
+            fresh = await analyze_creator_outliers(
+                record.creator_profile_url,
+                record.sample_size,
+                db=db,
+                workspace_id=workspace_id,
+            )
             fresh.pop("processing_steps", None)
             record.creator_handle = fresh["creator_handle"]
             record.median_views = fresh["median_views"]
@@ -174,7 +179,12 @@ async def run_outlier_analysis(
         )
 
     try:
-        result = await analyze_creator_outliers(payload.creator_profile_url, payload.sample_size)
+        result = await analyze_creator_outliers(
+            payload.creator_profile_url,
+            payload.sample_size,
+            db=db,
+            workspace_id=auth.workspace_id,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
@@ -214,7 +224,12 @@ async def _reanalyze_background(analysis_id: uuid.UUID, workspace_id: uuid.UUID)
             return
 
         try:
-            fresh = await analyze_creator_outliers(record.creator_profile_url, 20)
+            fresh = await analyze_creator_outliers(
+                record.creator_profile_url,
+                20,
+                db=db,
+                workspace_id=workspace_id,
+            )
             fresh_by_key = {(v.get("video_id") or v.get("url")): v for v in fresh["videos"]}
 
             # Update metrics of already existing videos and append non-overlapping new ones

@@ -654,7 +654,9 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                     arq_job = await redis_pool.enqueue_job(
                         "render_storyboard_visuals_task",
                         {
+                            "workspace_id": str(workspace_id),
                             "job_id": str(job.id),
+                            "creator_id": str(job.creator_id),
                             "source_url": seed.source_url if seed else None,
                             "beat_blueprint": (
                                 seed.extracted_facts.get("beat_blueprint")
