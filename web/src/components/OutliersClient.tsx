@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowLeft,
   ArrowUpDown,
@@ -46,8 +46,23 @@ export interface OutlierAnalysisRecord {
   videos: OutlierVideo[];
   shortlisted_count: number;
   dropped_count: number;
+  status?: string;
+  error_message?: string | null;
   processing_steps?: string[];
   created_at: string;
+}
+
+function parseSafeDateMs(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const s = raw.trim();
+  const iso = /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s;
+  const ts = new Date(iso).getTime();
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
+function formatSafeDate(raw: string | null | undefined): string {
+  const ms = parseSafeDateMs(raw);
+  return ms > 0 ? new Date(ms).toLocaleDateString() : "—";
 }
 
 interface OutliersClientProps {
@@ -71,29 +86,52 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
   const [error, setError] = useState<string | null>(null);
   const [remixTarget, setRemixTarget] = useState<{ url: string; title: string } | null>(null);
 
+  const hasRunningAnalysis = analyses.some((a) => a.status === "running");
+
+  useEffect(() => {
+    if (!accessToken || !hasRunningAnalysis) return;
+    const interval = setInterval(async () => {
+      try {
+        const fresh = await apiFetch<OutlierAnalysisRecord[]>("/api/v1/outliers", accessToken);
+        setAnalyses(fresh);
+        if (selectedRun) {
+          const updated = fresh.find((r) => r.id === selectedRun.id);
+          if (updated) setSelectedRun(updated);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [accessToken, hasRunningAnalysis, selectedRun]);
+
   const handleAnalyze = async (e: React.FormEvent) => {
     e.preventDefault();
     setRunning(true);
     setError(null);
-    setLiveStage("1/3 Normalizing creator URL to Shorts feed...");
-    const timer = setTimeout(
-      () => setLiveStage("2/3 Fetching last 20 Shorts & view counts via yt-dlp..."),
-      1200
-    );
+    setLiveStage("Queued for background YouTube Shorts analysis...");
     try {
       const created = await apiFetch<OutlierAnalysisRecord>("/api/v1/outliers/analyze", accessToken, {
         method: "POST",
-        body: JSON.stringify({ creator_profile_url: profileUrl.trim(), sample_size: 20 }),
+        body: JSON.stringify({ creator_profile_url: profileUrl.trim(), sample_size: 20, background: true }),
       });
-      setLiveStage("3/3 Analysis complete!");
+      setLiveStage(
+        created.status === "running"
+          ? "Running in background — results update automatically even if you refresh."
+          : "Analysis complete!"
+      );
       setAnalyses((prev) => [created, ...prev]);
       setSelectedRun(created);
       setSelectedVideo(null);
       setProfileUrl("");
+      notifs?.pushNotification({
+        level: "info",
+        title: "Creator Analysis Queued",
+        message: `Analyzing ${created.creator_handle} in background...`,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Outlier analysis failed");
     } finally {
-      clearTimeout(timer);
       setRunning(false);
     }
   };
@@ -160,7 +198,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
       else if (sortKey === "title") cmp = a.title.localeCompare(b.title);
       else if (sortKey === "status") cmp = a.status.localeCompare(b.status);
       else if (sortKey === "published_at") {
-        cmp = new Date(a.published_at || 0).getTime() - new Date(b.published_at || 0).getTime();
+        cmp = parseSafeDateMs(a.published_at) - parseSafeDateMs(b.published_at);
       }
       return sortAsc ? cmp : -cmp;
     });
@@ -413,7 +451,7 @@ export function OutliersClient({ initialAnalyses, accessToken }: OutliersClientP
                       <td className="py-2.5 pr-3 font-mono">{v.views.toLocaleString()}</td>
                       <td className="py-2.5 pr-3 font-mono">{v.multiplier}x</td>
                       <td className="py-2.5 pr-3 text-xs text-muted-foreground whitespace-nowrap">
-                        {v.published_at ? new Date(v.published_at).toLocaleDateString() : "—"}
+                        {formatSafeDate(v.published_at)}
                       </td>
                       <td className="py-2.5">
                         <Badge variant={v.status === "shortlisted" ? "success" : "warning"}>

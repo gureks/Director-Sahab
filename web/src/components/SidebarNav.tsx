@@ -159,126 +159,126 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
   const renderNavContent = (isMobile = false) => {
     const isRail = !isMobile && collapsed;
     return (
-    <div className="flex h-full flex-col justify-between py-4">
-      <div className="space-y-6">
-        <div className="flex items-center justify-between px-4">
-          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-            <Clapperboard className="h-5 w-5 shrink-0 text-primary" />
-            {!isRail && <span>Director Sahab</span>}
-          </Link>
-          {isMobile ? (
-            <Button variant="ghost" size="sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">
-              <X className="h-4 w-4" />
-            </Button>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setCollapsed((v) => !v)}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
-            </Button>
-          )}
+      <div className="flex h-full flex-col justify-between py-4">
+        <div className="space-y-6">
+          <div className="flex items-center justify-between px-4">
+            <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+              <Clapperboard className="h-5 w-5 shrink-0 text-primary" />
+              {!isRail && <span>Director Sahab</span>}
+            </Link>
+            {isMobile ? (
+              <Button variant="ghost" size="sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+                <X className="h-4 w-4" />
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setCollapsed((v) => !v)}
+                aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              >
+                {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
+              </Button>
+            )}
+          </div>
+
+          <nav aria-label="Sidebar Navigation" className="space-y-5 px-3">
+            {NAV_CATEGORIES.map((category) => (
+              <div key={category.title} className="space-y-1">
+                {!isRail && (
+                  <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    {category.title}
+                  </p>
+                )}
+                <ul className="space-y-0.5">
+                  {category.items.map((item) => {
+                    const Icon = item.icon;
+                    const active = pathname === item.href;
+                    const hasSub = !!item.subItems?.length;
+                    const isHovered = hoveredHref === item.href;
+
+                    return (
+                      <li
+                        key={item.href}
+                        className="relative"
+                        onMouseEnter={() => hasSub && setHoveredHref(item.href)}
+                        onMouseLeave={() => hasSub && setHoveredHref(null)}
+                      >
+                        {item.disabled ? (
+                          <div className="flex cursor-not-allowed items-center justify-between rounded-md px-2.5 py-2 text-sm text-muted-foreground/60">
+                            <span className="flex items-center gap-2.5">
+                              <Icon className="h-4 w-4" />
+                              <span>{item.label}</span>
+                            </span>
+                            {item.badge && (
+                              <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+                                {item.badge}
+                              </Badge>
+                            )}
+                          </div>
+                        ) : (
+                          <Link
+                            href={item.href}
+                            onClick={() => isMobile && setMobileOpen(false)}
+                            title={isRail ? item.label : undefined}
+                            className={cn(
+                              "flex items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
+                              active
+                                ? "bg-primary/10 text-primary"
+                                : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                            )}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <Icon className="h-4 w-4 shrink-0" />
+                              {!isRail && <span>{item.label}</span>}
+                            </span>
+                            {!isRail && hasSub && <ChevronRight className="h-3.5 w-3.5 opacity-60" />}
+                          </Link>
+                        )}
+
+                        {hasSub && isHovered && !item.disabled && (
+                          <div
+                            role="menu"
+                            aria-label={`${item.label} submenu`}
+                            className={cn(
+                              "z-40 min-w-[180px] rounded-lg border border-border bg-card p-1.5 shadow-lg",
+                              isMobile
+                                ? "mt-1 ml-6"
+                                : "absolute left-full top-0 ml-1"
+                            )}
+                          >
+                            {item.subItems!.map((sub) => (
+                              <Link
+                                key={sub.href}
+                                href={sub.href}
+                                onClick={() => {
+                                  setHoveredHref(null);
+                                  if (isMobile) setMobileOpen(false);
+                                }}
+                                className="block rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                              >
+                                {sub.label}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </nav>
         </div>
 
-        <nav aria-label="Sidebar Navigation" className="space-y-5 px-3">
-          {NAV_CATEGORIES.map((category) => (
-            <div key={category.title} className="space-y-1">
-              {!isRail && (
-                <p className="px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  {category.title}
-                </p>
-              )}
-              <ul className="space-y-0.5">
-                {category.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = pathname === item.href;
-                  const hasSub = !!item.subItems?.length;
-                  const isHovered = hoveredHref === item.href;
-
-                  return (
-                    <li
-                      key={item.href}
-                      className="relative"
-                      onMouseEnter={() => hasSub && setHoveredHref(item.href)}
-                      onMouseLeave={() => hasSub && setHoveredHref(null)}
-                    >
-                      {item.disabled ? (
-                        <div className="flex cursor-not-allowed items-center justify-between rounded-md px-2.5 py-2 text-sm text-muted-foreground/60">
-                          <span className="flex items-center gap-2.5">
-                            <Icon className="h-4 w-4" />
-                            <span>{item.label}</span>
-                          </span>
-                          {item.badge && (
-                            <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
-                              {item.badge}
-                            </Badge>
-                          )}
-                        </div>
-                      ) : (
-                        <Link
-                          href={item.href}
-                          onClick={() => isMobile && setMobileOpen(false)}
-                          title={isRail ? item.label : undefined}
-                          className={cn(
-                            "flex items-center justify-between rounded-md px-2.5 py-2 text-sm font-medium transition-colors",
-                            active
-                              ? "bg-primary/10 text-primary"
-                              : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                          )}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <Icon className="h-4 w-4 shrink-0" />
-                            {!isRail && <span>{item.label}</span>}
-                          </span>
-                          {!isRail && hasSub && <ChevronRight className="h-3.5 w-3.5 opacity-60" />}
-                        </Link>
-                      )}
-
-                      {hasSub && isHovered && !item.disabled && (
-                        <div
-                          role="menu"
-                          aria-label={`${item.label} submenu`}
-                          className={cn(
-                            "z-40 min-w-[180px] rounded-lg border border-border bg-card p-1.5 shadow-lg",
-                            isMobile
-                              ? "mt-1 ml-6"
-                              : "absolute left-full top-0 ml-1"
-                          )}
-                        >
-                          {item.subItems!.map((sub) => (
-                            <Link
-                              key={sub.href}
-                              href={sub.href}
-                              onClick={() => {
-                                setHoveredHref(null);
-                                if (isMobile) setMobileOpen(false);
-                              }}
-                              className="block rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-                            >
-                              {sub.label}
-                            </Link>
-                          ))}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </nav>
+        {!isRail && (
+          <div className="border-t border-border px-4 pt-3 text-xs text-muted-foreground">
+            {userEmail && <p className="truncate font-medium text-foreground">{userEmail}</p>}
+            <p className="mt-0.5">Theme: System (Auto)</p>
+          </div>
+        )}
       </div>
-
-      {!isRail && (
-        <div className="border-t border-border px-4 pt-3 text-xs text-muted-foreground">
-          {userEmail && <p className="truncate font-medium text-foreground">{userEmail}</p>}
-          <p className="mt-0.5">Theme: System (Auto)</p>
-        </div>
-      )}
-    </div>
     );
   };
 
@@ -346,7 +346,7 @@ function SidebarNavInner({ totalCostInr, userEmail, signOutAction, children }: S
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>
+        <main className="mx-auto w-full flex-1 px-4 py-8">{children}</main>
       </div>
     </div>
   );
