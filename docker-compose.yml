@@ -20,6 +20,14 @@ services:
       HEYGEN_API_KEY: ${HEYGEN_API_KEY:-}
       USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
       HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
+      HEYGEN_API_URL: ${HEYGEN_API_URL:-https://api.heygen.com/v3/videos}
+      HEYGEN_COST_PER_SEC_USD: ${HEYGEN_COST_PER_SEC_USD:-0.01}
+      UNSPLASH_ACCESS_KEY: ${UNSPLASH_ACCESS_KEY:-}
+      OPENVERSE_API_TOKEN: ${OPENVERSE_API_TOKEN:-}
+      HIGGSFIELD_API_KEY: ${HIGGSFIELD_API_KEY:-}
+      MAX_PARALLEL_WORKERS: ${MAX_PARALLEL_WORKERS:-3}
+      WORKER_RETRY_ATTEMPTS: ${WORKER_RETRY_ATTEMPTS:-3}
+      WORKER_TIMEOUT_SECS: ${WORKER_TIMEOUT_SECS:-300}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-3.5-flash}
       FALLBACK_LLM_MODEL: ${FALLBACK_LLM_MODEL:-gemini-2.5-flash}
       DOMAIN_NAME: ${DOMAIN_NAME:-localhost}
@@ -28,7 +36,8 @@ services:
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
-      - scratch_tmp:/data/tmp
+      - ./data/assets:/data/tmp
+      - ./prompts:/app/prompts
 
   worker:
     build:
@@ -48,11 +57,17 @@ services:
       HEYGEN_API_KEY: ${HEYGEN_API_KEY:-}
       USD_TO_INR_RATE: ${USD_TO_INR_RATE:-92.69}
       HEYGEN_COST_PER_MIN_USD: ${HEYGEN_COST_PER_MIN_USD:-1.00}
+      HEYGEN_API_URL: ${HEYGEN_API_URL:-https://api.heygen.com/v3/videos}
+      HEYGEN_COST_PER_SEC_USD: ${HEYGEN_COST_PER_SEC_USD:-0.01}
+      UNSPLASH_ACCESS_KEY: ${UNSPLASH_ACCESS_KEY:-}
+      OPENVERSE_API_TOKEN: ${OPENVERSE_API_TOKEN:-}
+      HIGGSFIELD_API_KEY: ${HIGGSFIELD_API_KEY:-}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-3.5-flash}
       FALLBACK_LLM_MODEL: ${FALLBACK_LLM_MODEL:-gemini-2.5-flash}
       SCRATCH_DIR: /data/tmp
     volumes:
-      - scratch_tmp:/data/tmp
+      - ./data/assets:/data/tmp
+      - ./prompts:/app/prompts
 
   web:
     build:
