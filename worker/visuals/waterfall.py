@@ -249,8 +249,8 @@ async def capture_playwright_highlighted_screenshot(
                     }
                     const elToRing = target || document.querySelector('h1, p, article') || document.body;
                     if (elToRing) {
-                        elToRing.style.outline = '4px solid #F59E0B';
-                        elToRing.style.boxShadow = '0 0 0 8px rgba(245, 158, 11, 0.35)';
+                        elToRing.style.border = '2px solid #F59E0B';
+                        elToRing.style.background = 'rgba(245, 158, 11, 0.18)';
                         elToRing.style.borderRadius = '8px';
                         elToRing.scrollIntoView({ block: 'center', behavior: 'instant' });
                     }
@@ -460,6 +460,9 @@ async def resolve_segment_visual(
                 media_asset_path=resolved_media_path,
                 gemini_api_key=gemini_api_key,
                 vision_qa_fn=qa_fn,
+                workspace_id=segment.get("workspace_id"),
+                job_id=segment.get("job_id"),
+                creator_id=segment.get("creator_id"),
             )
             return WaterfallResolution(
                 line_index=line_index,

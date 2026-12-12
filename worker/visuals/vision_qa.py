@@ -20,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from app.telemetry import extract_gemini_tokens, log_worker_llm_usage
+
 GEMINI_VISION_URL_TEMPLATE = (
     "https://generativelanguage.googleapis.com/v1beta/models/"
     "{model}:generateContent"
@@ -216,6 +218,18 @@ async def analyze_frame_with_gemini(
         .get("content", {})
         .get("parts", [{}])[0]
         .get("text", "")
+    )
+    in_tok, out_tok = extract_gemini_tokens(data)
+    await log_worker_llm_usage(
+        step_name="vision_qa",
+        model_name=seen[0] if seen else "gemini-2.5-flash",
+        prompt_text=str(payload["contents"][0]["parts"][0].get("text", "")),
+        output_text=text,
+        input_tokens=in_tok,
+        output_tokens=out_tok,
+        workspace_id=os.getenv("_CURRENT_WORKSPACE_ID") or None,
+        job_id=os.getenv("_CURRENT_JOB_ID") or None,
+        creator_id=os.getenv("_CURRENT_CREATOR_ID") or None,
     )
     try:
         parsed = json.loads(text)

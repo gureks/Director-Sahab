@@ -12,6 +12,8 @@ from typing import Any
 
 import httpx
 
+from app.telemetry import extract_gemini_tokens, log_worker_llm_usage
+
 
 async def _default_runner(cmd: list[str]) -> tuple[int, bytes, bytes]:
     proc = await asyncio.create_subprocess_exec(
@@ -140,6 +142,17 @@ async def generate_beat_blueprint(
         .get("content", {})
         .get("parts", [{}])[0]
         .get("text", "[]")
+    )
+    in_tok, out_tok = extract_gemini_tokens(data)
+    await log_worker_llm_usage(
+        step_name="video_replicator_blueprint",
+        model_name=model,
+        prompt_text=str(parts[0].get("text", "")),
+        output_text=raw,
+        input_tokens=in_tok,
+        output_tokens=out_tok,
+        workspace_id=os.getenv("_CURRENT_WORKSPACE_ID") or None,
+        job_id=os.getenv("_CURRENT_JOB_ID") or None,
     )
     parsed = json.loads(raw)
     return parsed if isinstance(parsed, list) else []

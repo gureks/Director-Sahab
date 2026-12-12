@@ -22,7 +22,26 @@ from typing import Any
 
 import httpx
 
+from app.telemetry import extract_gemini_tokens, log_worker_llm_usage
 from .vision_qa import VisionQAResult, _load_prompt, run_vision_qa
+
+_MEDIA_SAFETY_STYLE = (
+    "<style id='ds-media-safety'>"
+    "img,video{object-fit:contain!important;max-width:100%;max-height:100%;}"
+    ".highlight,.highlight-box,.callout-box,[class*='highlight']{"
+    "background:rgba(245,158,11,0.18)!important;border:2px solid #F59E0B!important;}"
+    "</style>"
+)
+
+
+def _inject_media_safety_css(html_code: str) -> str:
+    """Enforce object-fit: contain and capped translucent amber highlight boxes."""
+    if "ds-media-safety" in html_code:
+        return html_code
+    if "</head>" in html_code.lower():
+        idx = html_code.lower().index("</head>")
+        return html_code[:idx] + _MEDIA_SAFETY_STYLE + html_code[idx:]
+    return _MEDIA_SAFETY_STYLE + html_code
 
 TARGET_WIDTH = 1080
 TARGET_HEIGHT = 960
@@ -433,6 +452,9 @@ async def generate_agentic_code_with_llm(
     qa_feedback: str | None = None,
     gemini_api_key: str | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    workspace_id: str | None = None,
+    job_id: str | None = None,
+    creator_id: str | None = None,
 ) -> str | None:
     """Use Gemini LLM to generate HyperFrames HTML or Remotion TSX driven by SKILL.md + approved media."""
     api_key = gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY", "").strip()
@@ -504,6 +526,18 @@ async def generate_agentic_code_with_llm(
             .get("text", "")
             .strip()
         )
+        in_tok, out_tok = extract_gemini_tokens(data)
+        await log_worker_llm_usage(
+            step_name="agentic_video_renderer",
+            model_name=model,
+            prompt_text=prompt,
+            output_text=code,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            creator_id=creator_id,
+        )
         # Strip accidental ```html / ```tsx fences
         if code.startswith("```"):
             lines = code.splitlines()
@@ -515,6 +549,8 @@ async def generate_agentic_code_with_llm(
         if renderer != "remotion" and "<html" not in code.lower() and "<div" not in code.lower():
             logger.warning("Agentic HyperFrames output missing HTML/div tags; falling back.")
             return None
+        if renderer != "remotion" and code:
+            code = _inject_media_safety_css(code)
         return code or None
     except Exception as exc:
         logger.warning("Agentic LLM generation error: %s", exc)
@@ -536,14 +572,19 @@ async def _render_media_ken_burns_fallback(
     if media_asset_path.suffix.lower() in {".mp4", ".mov", ".webm", ".mkv"}:
         cmd = [
             "ffmpeg", "-y", "-i", str(media_asset_path), "-t", duration_s,
-            "-vf", f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=increase,crop={TARGET_WIDTH}:{TARGET_HEIGHT},setsar=1",
+            "-vf", (
+                f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=decrease,"
+                f"pad={TARGET_WIDTH}:{TARGET_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=0x090C12,setsar=1"
+            ),
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(output_path),
         ]
     else:
         cmd = [
             "ffmpeg", "-y", "-loop", "1", "-i", str(media_asset_path), "-t", duration_s,
             "-vf", (
-                f"scale=1200:-1,zoompan=z='min(zoom+0.0015,1.08)':d={frames}:s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={DEFAULT_FPS},"
+                f"scale={TARGET_WIDTH}:{TARGET_HEIGHT}:force_original_aspect_ratio=decrease,"
+                f"pad={TARGET_WIDTH}:{TARGET_HEIGHT}:(ow-iw)/2:(oh-ih)/2:color=0x090C12,"
+                f"zoompan=z='min(zoom+0.0012,1.06)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={TARGET_WIDTH}x{TARGET_HEIGHT}:fps={DEFAULT_FPS},"
                 "format=yuv420p"
             ),
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", str(output_path),
@@ -600,6 +641,9 @@ async def render_agentic_segment(
     media_asset_path: Path | str | None = None,
     gemini_api_key: str | None = None,
     vision_qa_fn: Callable[..., Awaitable[VisionQAResult]] | None = None,
+    workspace_id: str | None = None,
+    job_id: str | None = None,
+    creator_id: str | None = None,
 ) -> RenderResult:
     """Render a StyleSkill segment to 1080x960 MP4 via HyperFrames, Remotion, or fallback."""
     out = Path(output_path)
@@ -647,6 +691,9 @@ async def render_agentic_segment(
             qa_feedback=qa_feedback,
             gemini_api_key=resolved_gemini_key,
             transport=transport,
+            workspace_id=workspace_id,
+            job_id=job_id,
+            creator_id=creator_id,
         )
         if not llm_source and resolved_gemini_key:
             logger.warning("LLM agentic code generation returned None for preset=%s (attempt %d)", preset, attempt + 1)

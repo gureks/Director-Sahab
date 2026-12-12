@@ -64,6 +64,8 @@ services:
       HIGGSFIELD_API_KEY: ${HIGGSFIELD_API_KEY:-}
       DEFAULT_LLM_MODEL: ${DEFAULT_LLM_MODEL:-gemini-3.5-flash}
       FALLBACK_LLM_MODEL: ${FALLBACK_LLM_MODEL:-gemini-2.5-flash}
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:8000}
+      JWT_SECRET: ${JWT_SECRET}
       SCRATCH_DIR: /data/tmp
     volumes:
       - ./data/assets:/data/tmp

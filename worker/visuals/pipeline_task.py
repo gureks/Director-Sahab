@@ -118,6 +118,12 @@ async def render_storyboard_visuals_task(
 ) -> dict[str, Any]:
     """Run micro-pacing -> 3-stage source harvest + waterfall + Vision QA -> agentic render -> clamped MP4."""
     _ = ctx
+    if payload.get("workspace_id"):
+        os.environ["_CURRENT_WORKSPACE_ID"] = str(payload["workspace_id"])
+    if payload.get("job_id"):
+        os.environ["_CURRENT_JOB_ID"] = str(payload["job_id"])
+    if payload.get("creator_id"):
+        os.environ["_CURRENT_CREATOR_ID"] = str(payload["creator_id"])
     out_dir = Path(payload["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -169,6 +175,9 @@ async def render_storyboard_visuals_task(
         async with sem:
             seg_payload = {
                 **seg,
+                "workspace_id": payload.get("workspace_id"),
+                "job_id": payload.get("job_id"),
+                "creator_id": payload.get("creator_id"),
                 "line_index": idx,
                 "sub_index": 0,
                 "enable_semantic_fallback": True,

@@ -277,8 +277,9 @@ async def capture_targeted_dom_crops(
                         """(sel) => {
                             const el = document.querySelector(sel) || document.body;
                             if (el) {
-                                el.style.outline = '4px solid #F59E0B';
-                                el.style.boxShadow = '0 0 0 8px rgba(245, 158, 11, 0.25)';
+                                el.style.border = '2px solid #F59E0B';
+                                el.style.background = 'rgba(245, 158, 11, 0.18)';
+                                el.style.borderRadius = '8px';
                                 el.scrollIntoView({ block: 'center', behavior: 'instant' });
                             }
                         }""",

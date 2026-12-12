@@ -358,7 +358,8 @@ async def test_agentic_llm_passes_full_skill_template_media_and_qa_self_heal(tmp
         gemini_api_key="gem-key",
         transport=httpx.MockTransport(_gemini_handler),
     )
-    assert direct_code == "<html><body>v1</body></html>"
+    assert "<html><body>v1</body></html>" in (direct_code or "")
+    assert "object-fit:contain" in (direct_code or "")
     assert long_tail in captured_prompts[0]
     assert template_html in captured_prompts[0]
     assert media_url in captured_prompts[0]
@@ -399,7 +400,7 @@ async def test_agentic_llm_passes_full_skill_template_media_and_qa_self_heal(tmp
     assert len(captured_prompts) == 2
     assert "caption overlaps center" in captured_prompts[1]
     assert healed_res.renderer == "hyperframes"
-    assert healed_res.composition_source == "<html><body>v2-healed</body></html>"
+    assert "<html><body>v2-healed</body></html>" in healed_res.composition_source
 
 
 @pytest.mark.asyncio
@@ -430,7 +431,7 @@ async def test_style_skill_runs_media_waterfall_first_and_copies_asset(tmp_path:
             "sub_index": 0,
             "start_ms": 0,
             "end_ms": 1500,
-            "spoken_text": "Llama 3.1 runs at 119.6 tok/s",
+            "spoken_text": "Local inference latency dropped sharply",
             "style_skill": {"name": "minimal-graphics", "style_spec": {"renderer": "hyperframes"}},
         },
         output_dir=tmp_path / "out_skill_media",
