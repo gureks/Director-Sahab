@@ -4,10 +4,11 @@ from decimal import Decimal
 from typing import Any
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models.tables import TokenUsageLog
+from app.models.tables import ProductionJob, TokenUsageLog
 from app.services.cost_ledger import (
     calculate_llm_cost_usd,
     get_usd_to_inr_rate,
@@ -24,6 +25,7 @@ async def invoke_stateless_llm(
     response_schema: dict[str, Any] | None = None,
     use_google_search: bool = False,
     job_id: uuid.UUID | None = None,
+    creator_id: uuid.UUID | None = None,
     model_name: str | None = None,
 ) -> dict[str, Any]:
     """Invoke a stateless single-turn LLM call and log token usage + INR/USD cost."""
@@ -80,24 +82,33 @@ async def invoke_stateless_llm(
     cost_usd = calculate_llm_cost_usd(chosen_model, input_tokens, output_tokens)
     cost_inr = usd_to_inr(cost_usd, fx_rate)
 
-    log_entry = TokenUsageLog(
-        workspace_id=workspace_id,
-        job_id=job_id,
-        step_name=step_name,
-        model_name=chosen_model,
-        input_tokens=input_tokens,
-        output_tokens=output_tokens,
-        cost_inr=cost_inr,
-    )
-    db.add(log_entry)
-    await db.commit()
-
     candidates = data.get("candidates", [])
     raw_text = ""
     if candidates:
         parts = candidates[0].get("content", {}).get("parts", [])
         if parts:
             raw_text = parts[0].get("text", "")
+
+    resolved_creator_id = creator_id
+    if resolved_creator_id is None and job_id is not None:
+        resolved_creator_id = (
+            await db.execute(select(ProductionJob.creator_id).where(ProductionJob.id == job_id))
+        ).scalar_one_or_none()
+
+    log_entry = TokenUsageLog(
+        workspace_id=workspace_id,
+        job_id=job_id,
+        creator_id=resolved_creator_id,
+        step_name=step_name,
+        model_name=chosen_model,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cost_inr=cost_inr,
+        prompt_text=prompt[:50000],
+        output_text=raw_text[:50000],
+    )
+    db.add(log_entry)
+    await db.commit()
 
     parsed: Any = raw_text
     if response_schema is not None and raw_text:

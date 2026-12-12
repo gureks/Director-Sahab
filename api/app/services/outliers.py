@@ -97,6 +97,20 @@ def _fetch_channel_entries_sync(profile_url: str, sample_size: int) -> tuple[str
     return str(handle), enriched, steps
 
 
+def _normalize_published_date(raw: Any) -> str | None:
+    """Convert yt-dlp upload_date ('YYYYMMDD') or unix timestamp to ISO 'YYYY-MM-DD'."""
+    if not raw:
+        return None
+    s = str(raw).strip()
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    if s.isdigit():
+        from datetime import datetime, timezone
+
+        return datetime.fromtimestamp(int(s), tz=timezone.utc).strftime("%Y-%m-%d")
+    return s
+
+
 async def analyze_creator_outliers(
     profile_url: str,
     sample_size: int = 20,
@@ -176,7 +190,7 @@ async def analyze_creator_outliers(
                 "views": views,
                 "multiplier": multiplier,
                 "duration_sec": duration_sec,
-                "published_at": entry.get("upload_date"),
+                "published_at": _normalize_published_date(entry.get("upload_date") or entry.get("timestamp")),
                 "status": status,
                 "drop_reason": drop_reason,
                 "hook_formula": hook_formula,

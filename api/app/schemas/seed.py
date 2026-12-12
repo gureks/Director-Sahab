@@ -67,6 +67,7 @@ class SeedIngestResponse(BaseModel):
 class OutlierAnalyzeRequest(BaseModel):
     creator_profile_url: str = Field(..., min_length=6)
     sample_size: int = Field(default=20, ge=5, le=20)
+    background: bool = False
 
 
 class OutlierAnalysisOut(BaseModel):
@@ -79,6 +80,8 @@ class OutlierAnalysisOut(BaseModel):
     videos: list[dict]
     shortlisted_count: int
     dropped_count: int
+    status: str = "done"
+    error_message: str | None = None
     processing_steps: list[str] = Field(default_factory=list)
     created_at: datetime
 

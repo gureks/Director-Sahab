@@ -9,11 +9,15 @@ class TokenUsageLogOut(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
     job_id: uuid.UUID | None
+    creator_id: uuid.UUID | None = None
+    creator_handle: str | None = None
     step_name: str
     model_name: str
     input_tokens: int
     output_tokens: int
     cost_inr: Decimal
+    prompt_text: str | None = None
+    output_text: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

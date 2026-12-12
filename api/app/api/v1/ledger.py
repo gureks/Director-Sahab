@@ -1,12 +1,13 @@
+import uuid
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.security import AuthContext, get_auth_context
-from app.models.tables import TokenUsageLog
+from app.models.tables import Creator, TokenUsageLog
 from app.schemas.ledger import LedgerSummaryOut, TokenUsageLogOut
 from app.services.cost_ledger import get_usd_to_inr_rate
 
@@ -53,15 +54,65 @@ async def get_ledger_summary(
 async def list_ledger_logs(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    q: str | None = Query(default=None),
+    step_name: str | None = Query(default=None),
+    creator_id: uuid.UUID | None = Query(default=None),
+    job_id: uuid.UUID | None = Query(default=None),
+    sort_by: str = Query(default="created_at"),
+    sort_dir: str = Query(default="desc"),
     auth: AuthContext = Depends(get_auth_context),
     db: AsyncSession = Depends(get_db),
-) -> list[TokenUsageLog]:
-    """List paginated LLM & HeyGen cost logs for the active workspace."""
+) -> list[TokenUsageLogOut]:
+    """List filterable, searchable, sortable LLM & HeyGen cost logs with full prompt/output traceability."""
     stmt = (
-        select(TokenUsageLog)
+        select(TokenUsageLog, Creator.handle)
+        .outerjoin(Creator, Creator.id == TokenUsageLog.creator_id)
         .where(TokenUsageLog.workspace_id == auth.workspace_id)
-        .order_by(TokenUsageLog.created_at.desc())
-        .limit(limit)
-        .offset(offset)
     )
-    return list((await db.execute(stmt)).scalars().all())
+    if step_name:
+        stmt = stmt.where(TokenUsageLog.step_name == step_name)
+    if creator_id:
+        stmt = stmt.where(TokenUsageLog.creator_id == creator_id)
+    if job_id:
+        stmt = stmt.where(TokenUsageLog.job_id == job_id)
+    if q and q.strip():
+        like_q = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                TokenUsageLog.step_name.ilike(like_q),
+                TokenUsageLog.model_name.ilike(like_q),
+                TokenUsageLog.prompt_text.ilike(like_q),
+                TokenUsageLog.output_text.ilike(like_q),
+                Creator.handle.ilike(like_q),
+            )
+        )
+
+    sort_col_map = {
+        "created_at": TokenUsageLog.created_at,
+        "cost_inr": TokenUsageLog.cost_inr,
+        "input_tokens": TokenUsageLog.input_tokens,
+        "output_tokens": TokenUsageLog.output_tokens,
+        "step_name": TokenUsageLog.step_name,
+    }
+    col = sort_col_map.get(sort_by, TokenUsageLog.created_at)
+    stmt = stmt.order_by(col.asc() if sort_dir.lower() == "asc" else col.desc()).limit(limit).offset(offset)
+
+    rows = (await db.execute(stmt)).all()
+    return [
+        TokenUsageLogOut(
+            id=log.id,
+            workspace_id=log.workspace_id,
+            job_id=log.job_id,
+            creator_id=log.creator_id,
+            creator_handle=handle,
+            step_name=log.step_name,
+            model_name=log.model_name,
+            input_tokens=log.input_tokens,
+            output_tokens=log.output_tokens,
+            cost_inr=log.cost_inr,
+            prompt_text=log.prompt_text,
+            output_text=log.output_text,
+            created_at=log.created_at,
+        )
+        for log, handle in rows
+    ]

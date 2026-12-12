@@ -582,7 +582,10 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                         beats.append(line)
 
                 job.artifacts = _append_task_log(
-                    job.artifacts, "3/5 Visual Sourcing", "running", f"Sourcing visuals for {len(beats)} micro-cuts..."
+                    job.artifacts,
+                    "3/5 Visual Waterfall & Agentic Render",
+                    "running",
+                    f"Dispatching {len(beats)} micro-cuts to worker (Unsplash/Openverse/Playwright -> HyperFrames)...",
                 )
                 await db.commit()
 
@@ -593,6 +596,74 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                 attached_styles = [
                     style_by_id[str(sid)] for sid in (job.ordered_style_skill_ids or []) if str(sid) in style_by_id
                 ]
+                shared_assets = (
+                    seed.shared_media_assets if seed and isinstance(seed.shared_media_assets, list) else []
+                )
+
+                worker_segments: list[dict[str, Any]] = []
+                cursor_ms = 0
+                for idx, beat in enumerate(beats):
+                    dur_ms = 1500
+                    chosen_style = (
+                        attached_styles[idx % len(attached_styles)]
+                        if attached_styles
+                        else (styles[idx % len(styles)] if styles else None)
+                    )
+                    src_media_path = None
+                    if (
+                        shared_assets
+                        and idx < len(shared_assets)
+                        and isinstance(shared_assets[idx], dict)
+                        and shared_assets[idx].get("storage_key")
+                    ):
+                        cand = root / str(shared_assets[idx]["storage_key"])
+                        if cand.is_file():
+                            src_media_path = str(cand)
+
+                    worker_segments.append(
+                        {
+                            "line_index": idx,
+                            "spoken_text": beat,
+                            "start_ms": cursor_ms,
+                            "end_ms": cursor_ms + dur_ms,
+                            "source_url": seed.source_url if seed else None,
+                            "source_media_path": src_media_path,
+                            "style_skill": (
+                                {
+                                    "id": str(chosen_style.id),
+                                    "name": chosen_style.name,
+                                    "raw_markdown": chosen_style.raw_markdown,
+                                    "style_spec": chosen_style.style_spec,
+                                }
+                                if chosen_style
+                                else None
+                            ),
+                        }
+                    )
+                    cursor_ms += dur_ms
+
+                out_dir = root / f"jobs/{job.id}/rev_{job.active_revision}"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                compiled_rel = f"jobs/{job.id}/rev_{job.active_revision}/compiled_preview.mp4"
+
+                from arq import create_pool
+                from arq.connections import RedisSettings
+
+                redis_pool = await create_pool(RedisSettings.from_dsn(settings.REDIS_URL))
+                try:
+                    arq_job = await redis_pool.enqueue_job(
+                        "render_storyboard_visuals_task",
+                        {
+                            "job_id": str(job.id),
+                            "output_dir": str(out_dir),
+                            "compiled_preview_path": str(root / compiled_rel),
+                            "master_audio_path": str(root / rev.master_audio_key) if rev.master_audio_key else None,
+                            "segments": worker_segments,
+                        },
+                    )
+                    worker_result = await arq_job.result(timeout=max(600.0, float(settings.WORKER_TIMEOUT_SECS)))
+                finally:
+                    await redis_pool.close()
 
                 await db.execute(
                     delete(TimelineSegment).where(
@@ -601,101 +672,35 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                     )
                 )
 
-                shared_assets = (
-                    seed.shared_media_assets if seed and isinstance(seed.shared_media_assets, list) else []
-                )
-                cursor_ms = 0
+                valid_asset_types = {"source_media", "playwright_live", "stock_openverse", "hyperframes", "user_upload"}
                 seg_keys: list[str] = []
-
-                for idx, beat in enumerate(beats):
-                    dur_ms = 1500
-                    chosen_style = (
-                        attached_styles[idx % len(attached_styles)]
-                        if attached_styles
-                        else (styles[idx % len(styles)] if styles else None)
+                for item in worker_result.get("segments", []):
+                    abs_out = Path(item["output_path"])
+                    try:
+                        rel_key = str(abs_out.relative_to(root))
+                    except ValueError:
+                        rel_key = f"jobs/{job.id}/rev_{job.active_revision}/{abs_out.name}"
+                    raw_at = str(item.get("asset_type") or "hyperframes")
+                    mapped_at = (
+                        "stock_openverse"
+                        if raw_at in ("stock_unsplash", "stock_openverse")
+                        else (raw_at if raw_at in valid_asset_types else "hyperframes")
                     )
-                    asset_type = "hyperframes"
-                    asset_key = f"jobs/{job.id}/rev_{job.active_revision}/seg_{idx}.mp4"
-                    abs_asset = root / asset_key
-                    abs_asset.parent.mkdir(parents=True, exist_ok=True)
-
-                    if (
-                        shared_assets
-                        and idx < len(shared_assets)
-                        and isinstance(shared_assets[idx], dict)
-                        and shared_assets[idx].get("storage_key")
-                    ):
-                        candidate_key = str(shared_assets[idx]["storage_key"])
-                        candidate_path = root / candidate_key
-                        if candidate_path.is_file():
-                            ext = candidate_path.suffix or ".mp4"
-                            per_job_key = f"jobs/{job.id}/rev_{job.active_revision}/seg_{idx}{ext}"
-                            per_job_path = root / per_job_key
-                            per_job_path.parent.mkdir(parents=True, exist_ok=True)
-                            per_job_path.write_bytes(candidate_path.read_bytes())
-                            asset_type = "source_media"
-                            asset_key = per_job_key
-
-                    if not (root / asset_key).is_file():
-                        downloaded = False
-                        kw = " ".join(re.findall(r"[A-Za-z0-9]{3,}", beat)[:3]) or "technology"
-                        try:
-                            async with httpx.AsyncClient(timeout=6.0) as client:
-                                r = await client.get("https://api.openverse.org/v1/images/", params={"q": kw, "page_size": 1})
-                                if r.status_code == 200 and r.json().get("results"):
-                                    img_url = r.json()["results"][0].get("url")
-                                    if img_url:
-                                        ir = await client.get(img_url)
-                                        if ir.status_code == 200 and ir.content:
-                                            img_key = f"jobs/{job.id}/rev_{job.active_revision}/seg_{idx}.jpg"
-                                            (root / img_key).write_bytes(ir.content)
-                                            asset_type = "stock_openverse"
-                                            asset_key = img_key
-                                            downloaded = True
-                        except Exception:
-                            pass
-
-                        if not downloaded:
-                            bg_palette = ["#0B1120", "#111827", "#0F172A", "#18181B"][idx % 4]
-                            safe_txt = re.sub(r"[^A-Za-z0-9 .,!?-]", "", beat[:48]) or "Visual Cut"
-                            proc = subprocess.run(
-                                [
-                                    "ffmpeg", "-y", "-f", "lavfi", "-i",
-                                    f"color=c={bg_palette}:s=1080x960:r=24:d=1.5",
-                                    "-vf", f"drawtext=text='{safe_txt}':fontcolor=white:fontsize=36:x=(w-text_w)/2:y=(h-text_h)/2",
-                                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(abs_asset),
-                                ],
-                                capture_output=True,
-                                text=True,
-                            )
-                            if proc.returncode != 0 or not abs_asset.is_file():
-                                subprocess.run(
-                                    [
-                                        "ffmpeg", "-y", "-f", "lavfi", "-i",
-                                        f"color=c={bg_palette}:s=1080x960:r=24:d=1.5",
-                                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(abs_asset),
-                                    ],
-                                    capture_output=True,
-                                    text=True,
-                                )
-
+                    style_id_raw = item.get("style_skill_id")
                     seg = TimelineSegment(
                         job_id=job.id,
                         revision_number=job.active_revision,
-                        line_index=idx,
-                        spoken_text=beat,
-                        start_ms=cursor_ms,
-                        end_ms=cursor_ms + dur_ms,
-                        asset_type=asset_type,
-                        asset_storage_key=asset_key,
-                        applied_style_id=chosen_style.id if chosen_style else None,
-                        motion_preset=(chosen_style.style_spec or {}).get("motion_preset", "ken_burns_subtle")
-                        if chosen_style
-                        else "ken_burns_subtle",
+                        line_index=int(item["line_index"]),
+                        spoken_text=str(item.get("spoken_text") or ""),
+                        start_ms=int(item["start_ms"]),
+                        end_ms=int(item["end_ms"]),
+                        asset_type=mapped_at,
+                        asset_storage_key=rel_key,
+                        applied_style_id=uuid.UUID(style_id_raw) if style_id_raw else None,
+                        motion_preset=str(item.get("motion_preset") or "ken_burns_subtle"),
                     )
                     db.add(seg)
-                    seg_keys.append(asset_key)
-                    cursor_ms += dur_ms
+                    seg_keys.append(rel_key)
 
                 await db.commit()
 
@@ -704,17 +709,14 @@ async def run_storyboard_visuals_for_job(job_id: uuid.UUID, workspace_id: uuid.U
                 )
                 await db.commit()
 
-                job.artifacts = _append_task_log(
-                    job.artifacts, "5/5 Compiling Preview", "running", "Stitching compiled storyboard preview MP4..."
-                )
-                await db.commit()
-
-                compiled_key = compile_job_preview_mp4(
-                    job.id,
-                    job.active_revision,
-                    seg_keys,
-                    rev.master_audio_key,
-                )
+                compiled_key = compiled_rel if worker_result.get("compiled_preview_path") else None
+                if not compiled_key:
+                    compiled_key = compile_job_preview_mp4(
+                        job.id,
+                        job.active_revision,
+                        seg_keys,
+                        rev.master_audio_key,
+                    )
                 art = _append_task_log(
                     job.artifacts,
                     "Storyboard Visuals Ready",

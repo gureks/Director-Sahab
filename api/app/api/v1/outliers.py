@@ -11,7 +11,7 @@ from app.core.security import AuthContext, get_auth_context
 from app.models.tables import OutlierAnalysis
 from app.schemas.seed import OutlierAnalysisOut, OutlierAnalyzeRequest
 from app.services.auto_pipeline import publish_notification
-from app.services.outliers import analyze_creator_outliers
+from app.services.outliers import _normalize_published_date, analyze_creator_outliers
 
 router = APIRouter(prefix="/outliers", tags=["outliers"])
 
@@ -35,7 +35,13 @@ async def list_outlier_analyses(
     records = list((await db.execute(stmt)).scalars().all())
     results: list[OutlierAnalysisOut] = []
     for record in records:
-        videos = list(record.videos or [])
+        videos = [
+            {
+                **v,
+                "published_at": _normalize_published_date(v.get("published_at")),
+            }
+            for v in (record.videos or [])
+        ]
         if sort_by == "published_at":
             videos = sorted(
                 videos,
@@ -53,6 +59,8 @@ async def list_outlier_analyses(
                 videos=videos,
                 shortlisted_count=record.shortlisted_count,
                 dropped_count=record.dropped_count,
+                status=getattr(record, "status", "done"),
+                error_message=getattr(record, "error_message", None),
                 processing_steps=[],
                 created_at=record.created_at,
             )
@@ -69,6 +77,54 @@ async def list_outlier_analyses(
     return results
 
 
+async def _analyze_initial_background(analysis_id: uuid.UUID, workspace_id: uuid.UUID) -> None:
+    async with async_session_factory() as db:
+        record = (
+            await db.execute(
+                select(OutlierAnalysis).where(
+                    OutlierAnalysis.id == analysis_id,
+                    OutlierAnalysis.workspace_id == workspace_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if record is None:
+            return
+        try:
+            await publish_notification(
+                workspace_id=workspace_id,
+                level="info",
+                title="Creator Analysis Started",
+                message=f"Analyzing last {record.sample_size} Shorts for {record.creator_handle}...",
+            )
+            fresh = await analyze_creator_outliers(record.creator_profile_url, record.sample_size)
+            fresh.pop("processing_steps", None)
+            record.creator_handle = fresh["creator_handle"]
+            record.median_views = fresh["median_views"]
+            record.threshold_views = fresh["threshold_views"]
+            record.videos = fresh["videos"]
+            record.shortlisted_count = fresh["shortlisted_count"]
+            record.dropped_count = fresh["dropped_count"]
+            record.status = "done"
+            record.error_message = None
+            await db.commit()
+            await publish_notification(
+                workspace_id=workspace_id,
+                level="success",
+                title="Creator Analysis Ready",
+                message=f"{record.creator_handle}: {record.shortlisted_count} shortlisted, {record.dropped_count} dropped.",
+            )
+        except Exception as exc:
+            record.status = "error"
+            record.error_message = str(exc)
+            await db.commit()
+            await publish_notification(
+                workspace_id=workspace_id,
+                level="error",
+                title="Creator Analysis Failed",
+                message=str(exc),
+            )
+
+
 @router.post("/analyze", response_model=OutlierAnalysisOut, status_code=status.HTTP_201_CREATED)
 async def run_outlier_analysis(
     payload: OutlierAnalyzeRequest,
@@ -76,13 +132,54 @@ async def run_outlier_analysis(
     db: AsyncSession = Depends(get_db),
 ) -> OutlierAnalysisOut:
     """Analyze last 20 Shorts of a creator profile and persist shortlisted & dropped videos."""
+    if payload.background:
+        if "instagram.com" in payload.creator_profile_url.lower():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Instagram profile scraping requires cookies (YTDLP_COOKIES_FILE).",
+            )
+        handle = payload.creator_profile_url.rstrip("/").split("/")[-1] or "@creator"
+        if not handle.startswith("@"):
+            handle = f"@{handle}"
+        record = OutlierAnalysis(
+            workspace_id=auth.workspace_id,
+            creator_profile_url=payload.creator_profile_url,
+            creator_handle=handle,
+            sample_size=payload.sample_size,
+            median_views=0,
+            threshold_views=0,
+            videos=[],
+            shortlisted_count=0,
+            dropped_count=0,
+            status="running",
+        )
+        db.add(record)
+        await db.commit()
+        await db.refresh(record)
+        asyncio.create_task(_analyze_initial_background(record.id, auth.workspace_id))
+        return OutlierAnalysisOut(
+            id=record.id,
+            creator_profile_url=record.creator_profile_url,
+            creator_handle=record.creator_handle,
+            sample_size=record.sample_size,
+            median_views=0,
+            threshold_views=0,
+            videos=[],
+            shortlisted_count=0,
+            dropped_count=0,
+            status="running",
+            error_message=None,
+            processing_steps=["Queued for background YouTube Shorts analysis"],
+            created_at=record.created_at,
+        )
+
     try:
         result = await analyze_creator_outliers(payload.creator_profile_url, payload.sample_size)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     processing_steps = result.pop("processing_steps", [])
-    record = OutlierAnalysis(workspace_id=auth.workspace_id, **result)
+    record = OutlierAnalysis(workspace_id=auth.workspace_id, status="done", **result)
     db.add(record)
     await db.commit()
     await db.refresh(record)
@@ -96,6 +193,8 @@ async def run_outlier_analysis(
         videos=record.videos,
         shortlisted_count=record.shortlisted_count,
         dropped_count=record.dropped_count,
+        status="done",
+        error_message=None,
         processing_steps=processing_steps,
         created_at=record.created_at,
     )
