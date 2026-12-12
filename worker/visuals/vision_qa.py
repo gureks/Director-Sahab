@@ -25,6 +25,46 @@ GEMINI_VISION_URL_TEMPLATE = (
     "{model}:generateContent"
 )
 
+_DEFAULT_VISION_QA_PROMPT = (
+    "You are a strict visual QA reviewer for a vertical video pipeline.\n"
+    "Inspect this frame against the spoken context below.\n"
+    "Reject if you see watermarks (e.g. Shutterstock, Getty, iStock, Adobe Stock), "
+    "noisy stock overlay tags, corrupt/blank frames, or a clear semantic mismatch.\n"
+    "Spoken context: {{prompt_context}}\n"
+    'Respond strictly in JSON: {"passed": true|false, "reason": "short explanation"}'
+)
+
+
+def _find_prompts_dir() -> Path:
+    env_dir = os.getenv("PROMPTS_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    for candidate in (
+        Path("/app/prompts"),
+        Path(__file__).resolve().parents[2] / "prompts",
+    ):
+        if candidate.is_dir():
+            return candidate
+    return Path("/app/prompts")
+
+
+def _load_prompt(name: str, fallback: str = "", **variables: object) -> str:
+    """Load an editable prompt template from `PROMPTS_DIR/<name>.md` and substitute `{{var}}`."""
+    path = _find_prompts_dir() / f"{name}.md"
+    if path.is_file():
+        lines = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        template = "\n".join(lines).strip()
+    else:
+        template = fallback
+
+    for key, val in variables.items():
+        template = template.replace(f"{{{{{key}}}}}", str(val if val is not None else ""))
+    return template
+
 SubprocessRunner = Callable[[list[str]], Awaitable[tuple[int, bytes, bytes]]]
 
 
@@ -125,13 +165,10 @@ async def analyze_frame_with_gemini(
         return True, "gemini_skipped_no_api_key"
 
     encoded = base64.b64encode(image_bytes).decode("ascii")
-    instruction = (
-        "You are a strict visual QA reviewer for a vertical video pipeline. "
-        "Inspect this frame against the spoken context below. "
-        "Reject if you see watermarks (e.g. Shutterstock, Getty, iStock, Adobe Stock), "
-        "noisy stock overlay tags, corrupt/blank frames, or a clear semantic mismatch.\n"
-        f"Spoken context: {prompt_context}\n"
-        'Respond strictly in JSON: {"passed": true|false, "reason": "short explanation"}'
+    instruction = _load_prompt(
+        "vision_qa",
+        fallback=_DEFAULT_VISION_QA_PROMPT,
+        prompt_context=prompt_context,
     )
     payload: dict[str, Any] = {
         "contents": [

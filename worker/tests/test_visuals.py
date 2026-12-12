@@ -15,11 +15,12 @@ import pytest
 from visuals.agentic_renderer import (
     build_hyperframes_html,
     build_remotion_tsx,
+    generate_agentic_code_with_llm,
     render_agentic_segment,
     select_renderer,
 )
 from visuals.segment_processor import build_segment_ffmpeg_command, process_uploaded_segment
-from visuals.vision_qa import build_midpoint_ffmpeg_command, run_vision_qa
+from visuals.vision_qa import VisionQAResult, _load_prompt, build_midpoint_ffmpeg_command, run_vision_qa
 from visuals.waterfall import apply_micropacing, resolve_segment_visual, subdivide_segment_for_micropacing
 
 
@@ -294,3 +295,108 @@ async def test_segment_processor_1080x960_center_crop_and_duration(tmp_path: Pat
     assert res["duration_ms"] == 1420
     assert "-loop" not in res["command"]
     assert "1.420" in res["command"]
+
+
+@pytest.mark.asyncio
+async def test_prompt_loader_env_override_and_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    custom_dir = tmp_path / "custom_prompts"
+    custom_dir.mkdir()
+    (custom_dir / "vision_qa.md").write_text(
+        "# Comment header\nCUSTOM QA: {{prompt_context}}",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PROMPTS_DIR", str(custom_dir))
+    loaded = _load_prompt("vision_qa", fallback="FALLBACK {{prompt_context}}", prompt_context="GPU wafer")
+    assert loaded == "CUSTOM QA: GPU wafer"
+
+    monkeypatch.setenv("PROMPTS_DIR", str(tmp_path / "missing_dir"))
+    fallback_loaded = _load_prompt("vision_qa", fallback="FALLBACK {{prompt_context}}", prompt_context="GPU wafer")
+    assert fallback_loaded == "FALLBACK GPU wafer"
+
+
+@pytest.mark.asyncio
+async def test_agentic_llm_passes_full_skill_template_media_and_qa_self_heal(tmp_path: Path) -> None:
+    long_tail = "FULL_SPEC_TAIL_MARKER_XYZ"
+    full_markdown = ("A" * 2400) + "\n" + long_tail
+    template_html = "<div class='ref-template'>{{content}}</div>"
+    media_url = "https://cdn.example.com/approved-broll.jpg"
+
+    captured_prompts: list[str] = []
+
+    def _gemini_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        prompt_text = body["contents"][0]["parts"][0]["text"]
+        captured_prompts.append(prompt_text)
+        if len(captured_prompts) == 1:
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "<html><body>v1</body></html>"}]}}]},
+            )
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "<html><body>v2-healed</body></html>"}]}}]},
+        )
+
+    skill_payload = {
+        "name": "minimal-graphics",
+        "raw_markdown": full_markdown,
+        "style_spec": {
+            "slug": "minimal-graphics",
+            "renderer": "hyperframes",
+            "template_html": template_html,
+        },
+    }
+
+    # Direct LLM call verifies no 2000-char truncation, template_html, and media_asset_url
+    direct_code = await generate_agentic_code_with_llm(
+        spoken_text="Watch this chip scale.",
+        renderer="hyperframes",
+        preset="minimal-graphics",
+        duration_ms=1500,
+        style_skill=skill_payload,
+        media_asset_url=media_url,
+        gemini_api_key="gem-key",
+        transport=httpx.MockTransport(_gemini_handler),
+    )
+    assert direct_code == "<html><body>v1</body></html>"
+    assert long_tail in captured_prompts[0]
+    assert template_html in captured_prompts[0]
+    assert media_url in captured_prompts[0]
+
+    # Reset and test 1-retry Vision QA self-heal loop inside render_agentic_segment
+    captured_prompts.clear()
+    render_calls: list[list[str]] = []
+    qa_calls: list[dict[str, Any]] = []
+
+    async def _fake_runner(cmd: list[str]) -> tuple[int, bytes, bytes]:
+        render_calls.append(cmd)
+        Path(cmd[-1]).write_bytes(b"rendered-mp4")
+        return 0, b"", b""
+
+    async def _fake_qa(**kwargs: Any) -> VisionQAResult:
+        qa_calls.append(kwargs)
+        return VisionQAResult(
+            passed=False,
+            reason="caption overlaps center",
+            mean_luminance=110.0,
+            luminance_stddev=25.0,
+        )
+
+    healed_res = await render_agentic_segment(
+        spoken_text="Watch this chip scale.",
+        style_skill=skill_payload,
+        duration_ms=1500,
+        output_path=tmp_path / "healed.mp4",
+        runner=_fake_runner,
+        transport=httpx.MockTransport(_gemini_handler),
+        which_fn=lambda name: "/usr/local/bin/hyperframes" if name == "hyperframes" else None,
+        media_asset_url=media_url,
+        gemini_api_key="gem-key",
+        vision_qa_fn=_fake_qa,
+    )
+    assert len(render_calls) == 2
+    assert len(qa_calls) == 1
+    assert len(captured_prompts) == 2
+    assert "caption overlaps center" in captured_prompts[1]
+    assert healed_res.renderer == "hyperframes"
+    assert healed_res.composition_source == "<html><body>v2-healed</body></html>"

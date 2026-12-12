@@ -21,6 +21,8 @@ from typing import Any
 
 import httpx
 
+from .vision_qa import VisionQAResult, _load_prompt, run_vision_qa
+
 TARGET_WIDTH = 1080
 TARGET_HEIGHT = 960
 DEFAULT_FPS = 30
@@ -435,13 +437,16 @@ async def generate_agentic_code_with_llm(
         return None
 
     skill_md = ""
+    template_html = ""
     if isinstance(style_skill, dict):
+        spec = style_skill.get("style_spec") if isinstance(style_skill.get("style_spec"), dict) else style_skill
         skill_md = str(
             style_skill.get("raw_markdown")
             or style_skill.get("raw_spec")
             or style_skill.get("description")
             or preset
         )
+        template_html = str(spec.get("template_html") or style_skill.get("template_html") or "")
     elif isinstance(style_skill, str):
         skill_md = style_skill
 
@@ -451,12 +456,30 @@ async def generate_agentic_code_with_llm(
         if renderer == "remotion"
         else "a complete self-contained HyperFrames HTML5 document (data-width='1080' data-height='960') with inline CSS/GSAP/SVG"
     )
-    media_hint = f"\nApproved Real Media Asset to incorporate: {media_asset_url}" if media_asset_url else ""
-    qa_hint = f"\nFix this previous Vision QA rejection: {qa_feedback}" if qa_feedback else ""
-    prompt = (
-        f"You are an agentic motion-graphics video engineer. Output ONLY {target_fmt} (no markdown fences).\n"
-        f"Skill Spec ({preset}):\n{skill_md[:2000]}\n"
-        f"Spoken Line ({duration_ms}ms): {spoken_text}{media_hint}{qa_hint}\n"
+    media_hint = f"Approved Real Media Asset to incorporate: {media_asset_url}" if media_asset_url else ""
+    qa_hint = f"Fix this previous Vision QA rejection: {qa_feedback}" if qa_feedback else ""
+    fallback_prompt = (
+        "You are an agentic motion-graphics video engineer. Output ONLY {{target_fmt}} (no markdown fences).\n"
+        "Follow the complete GitHub/Design Skill specification below without omitting any visual, animation, timing, or layout detail:\n\n"
+        "--- SKILL.md ({{preset}}) ---\n"
+        "{{skill_md}}\n\n"
+        "--- Reference template.html (adapt structure/styles/animations directly) ---\n"
+        "{{template_html}}\n\n"
+        "Spoken Line ({{duration_ms}}ms): {{spoken_text}}\n"
+        "{{media_hint}}\n"
+        "{{qa_hint}}"
+    )
+    prompt = _load_prompt(
+        "agentic_video_renderer",
+        fallback=fallback_prompt,
+        target_fmt=target_fmt,
+        preset=preset,
+        skill_md=skill_md,
+        template_html=template_html,
+        duration_ms=duration_ms,
+        spoken_text=spoken_text,
+        media_hint=media_hint,
+        qa_hint=qa_hint,
     )
 
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -502,6 +525,7 @@ async def render_agentic_segment(
     which_fn: Callable[[str], str | None] | None = None,
     media_asset_url: str | None = None,
     gemini_api_key: str | None = None,
+    vision_qa_fn: Callable[..., Awaitable[VisionQAResult]] | None = None,
 ) -> RenderResult:
     """Render a StyleSkill segment to 1080x960 MP4 via HyperFrames, Remotion, or fallback."""
     out = Path(output_path)
@@ -522,20 +546,43 @@ async def render_agentic_segment(
         if hf_result is not None:
             return hf_result
 
-    if renderer == "remotion":
+    resolved_gemini_key = (
+        gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY", "")
+    ).strip()
+    resolved_media_url = media_asset_url or (
+        style_skill.get("media_asset_url") if isinstance(style_skill, dict) else None
+    )
+    qa_fn = vision_qa_fn or run_vision_qa
+
+    cli_bin = lookup_bin("remotion" if renderer == "remotion" else "hyperframes")
+    qa_feedback: str | None = None
+    source = ""
+
+    for attempt in range(2):
         llm_source = await generate_agentic_code_with_llm(
             spoken_text=spoken_text,
             renderer=renderer,
             preset=preset,
             duration_ms=duration_ms,
             style_skill=style_skill,
-            media_asset_url=media_asset_url,
-            gemini_api_key=gemini_api_key,
+            media_asset_url=resolved_media_url,
+            qa_feedback=qa_feedback,
+            gemini_api_key=resolved_gemini_key,
             transport=transport,
         )
-        source = llm_source or build_remotion_tsx(spoken_text, preset, duration_ms, style_skill=style_skill)
-        cli_bin = lookup_bin("remotion")
-        if cli_bin:
+        if renderer == "remotion":
+            source = llm_source or build_remotion_tsx(
+                spoken_text, preset, duration_ms, style_skill=style_skill
+            )
+        else:
+            source = llm_source or build_hyperframes_html(
+                spoken_text, preset, duration_ms, style_skill=style_skill
+            )
+
+        if not cli_bin:
+            break
+
+        if renderer == "remotion":
             tsx_path = out.with_suffix(".tsx")
             tsx_path.parent.mkdir(parents=True, exist_ok=True)
             tsx_path.write_text(source, encoding="utf-8")
@@ -551,30 +598,7 @@ async def render_agentic_segment(
             rc, _, stderr = await exec_fn(cmd)
             if rc != 0:
                 raise RuntimeError(f"Remotion render failed ({rc}): {stderr.decode(errors='replace')}")
-            return RenderResult(
-                output_path=str(out),
-                renderer="remotion",
-                preset=preset,
-                width=TARGET_WIDTH,
-                height=TARGET_HEIGHT,
-                duration_ms=duration_ms,
-                cost_usd=0.0,
-                composition_source=source,
-            )
-    else:
-        llm_source = await generate_agentic_code_with_llm(
-            spoken_text=spoken_text,
-            renderer=renderer,
-            preset=preset,
-            duration_ms=duration_ms,
-            style_skill=style_skill,
-            media_asset_url=media_asset_url,
-            gemini_api_key=gemini_api_key,
-            transport=transport,
-        )
-        source = llm_source or build_hyperframes_html(spoken_text, preset, duration_ms, style_skill=style_skill)
-        cli_bin = lookup_bin("hyperframes")
-        if cli_bin:
+        else:
             html_path = out.with_suffix(".html")
             html_path.parent.mkdir(parents=True, exist_ok=True)
             html_path.write_text(source, encoding="utf-8")
@@ -586,17 +610,33 @@ async def render_agentic_segment(
                 str(out),
             ]
             rc, _, stderr = await exec_fn(cmd)
-            if rc == 0:
-                return RenderResult(
-                    output_path=str(out),
-                    renderer="hyperframes",
-                    preset=preset,
-                    width=TARGET_WIDTH,
-                    height=TARGET_HEIGHT,
-                    duration_ms=duration_ms,
-                    cost_usd=0.0,
-                    composition_source=source,
-                )
+            if rc != 0:
+                break
+
+        # Self-heal once via Vision QA when Gemini is configured and CLI render succeeded.
+        if attempt == 0 and resolved_gemini_key:
+            qa = await qa_fn(
+                media_path=out,
+                spoken_text=spoken_text,
+                duration_ms=duration_ms,
+                gemini_api_key=resolved_gemini_key,
+                runner=exec_fn,
+                transport=transport,
+            )
+            if not qa.passed:
+                qa_feedback = qa.reason
+                continue
+
+        return RenderResult(
+            output_path=str(out),
+            renderer=renderer,
+            preset=preset,
+            width=TARGET_WIDTH,
+            height=TARGET_HEIGHT,
+            duration_ms=duration_ms,
+            cost_usd=0.0,
+            composition_source=source,
+        )
 
     # Clean Pillow + FFmpeg fallback when CLI binary is missing in unit tests / offline mode.
     await _render_pillow_ffmpeg_fallback(
