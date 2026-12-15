@@ -328,3 +328,31 @@
   - `worker/`: Created `worker/app/telemetry.py` and wired `agentic_video_renderer`, `vision_qa`, and `video_replicator_blueprint` telemetry to `/api/v1/ledger/worker-log`; removed all `"119.6"` / `"3.32 GB"` leaked metrics; enforced `object-fit: contain` and translucent highlight overlays (`background: rgba(245, 158, 11, 0.18); border: 2px solid #F59E0B;`) in `agentic_renderer.py`, `waterfall.py`, `harvester.py`, and `prompts/agentic_video_renderer.md`. Worker pytest: `26 passed`.
   - Live end-to-end verification on `https://www.youtube.com/shorts/xxbEhOfhGg4`: extracted verbatim Dreamina / Seedance 2.5 UNO car trend transcript + 8 keyframes, extracted multimodal style (`#0D0D0D`, `#FFD200`, `Playfair Display`, `snappy_pop_split_card_zoom`), generated Gurek 3-hook + CTA script without calling HeyGen, and confirmed all calls logged in `token_usage_logs`.
 - **Decisions Triggered:** `DEC-019` (1A: Gemini multimodal ASR fallback when local WhisperX is unreachable; 2A: worker-to-API telemetry sink `POST /api/v1/ledger/worker-log`).
+
+
+## P-017
+- **Date/Time (IST):** 2026-12-15 20:07 IST
+- **Phase / Type:** Research & Architecture Evaluation (getreelsfactory.xyz, brodyautomates/hook-lab, ryanjordan11/open-avatar)
+- **Prompt:**
+> Evaluate https://getreelsfactory.xyz/ and https://github.com/brodyautomates/hook-lab and https://github.com/ryanjordan11/open-avatar How are these aligned with our goals? What can we refer, pick, or integrate in our system ?
+
+- **Outputs:** Evaluated `getreelsfactory.xyz`, `brodyautomates/hook-lab`, and `ryanjordan11/open-avatar` against Director Sahab Studio's architecture and roadmap; provided alignment scoring and concrete integration recommendations.
+- **Decisions Triggered:** *(None — pure evaluation)*
+
+
+## P-018
+- **Date/Time (IST):** 2026-12-15 20:29 IST
+- **Phase / Type:** Local Docker Startup & Port Conflict Check
+- **Prompt:**
+> I'm buying getreelsfactory.xyz to understand the architecture better, as it is producing the type of output I wanted. Meanwhile, run the current instance on local docker, make sure none of the ports conflict with the running deployments.
+
+- **Outputs:**
+  - Verified existing `uncode-*` ports (`3000`, `5432`, `8080`, `8082`, `9621`) and started the full Director Sahab Studio local Docker stack (`docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d`) with zero port conflicts:
+    - `web` -> `http://localhost:3001` (`HTTP 307` -> `/login`)
+    - `api` -> `http://localhost:8000` (`/health` `HTTP 200`)
+    - `postgres` -> `localhost:5433` (healthy)
+    - `redis` -> `localhost:6379` (healthy)
+    - `minio` -> `localhost:9000` / `:9001` (healthy)
+    - `worker` -> ARQ running (`ping_task`, `run_voice_audition_task`, `render_storyboard_visuals_task`)
+  - Removed `--watch /app` from `worker` in `docker-compose.dev.yml` (`watchfiles` not installed in worker image) and recreated `web` with `-V` so `dev` target `node_modules` is mounted cleanly.
+- **Decisions Triggered:** *(None)*
